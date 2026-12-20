@@ -841,11 +841,24 @@ mod executables {
     }
 }
 
+// The SIOV request helpers of the disk tests. `media.rs` is the root of the test crate, and
+// the compiler looks for the modules of the crate root in `tests/` only, so `#[path]` names
+// the file in `tests/media/`.
+#[cfg(test)]
+#[path = "media/siov.rs"]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the items are shared with `mod disks` of this test crate; in a test crate the \
+              lints `pub` and `pub(crate)` both fail"
+)]
+mod siov;
+
 /// Disk system tests (`docs/design/media.md`, "System test method for disks and
 /// executables"): `AltirraOS` and the BASIC ROM boot an ATR image from D1:, with the SIOV
 /// shortcut off or on, and the test waits for a marker byte that the boot code writes.
 #[cfg(test)]
 mod disks {
+    use super::siov::{Dcb, FILL_5A, buffer, read_sector, siov_program, store};
     use atari_core::media::DiskImage;
     use atari_core::{Machine, MachineConfig, VideoStandard};
     use atari_harness::data::{basic_rom, os_rom};
@@ -861,8 +874,6 @@ mod disks {
     const RESULT_P: u16 = 0x0681;
     /// `DSTATS`.
     const DSTATS: u16 = 0x0303;
-    /// The buffer of the SIOV test requests.
-    const BUFFER: u16 = 0x4000;
     /// The frame limit of the SIOV tests (REQ-623).
     const SIOV_FRAMES: u32 = 600;
 
@@ -946,84 +957,6 @@ mod disks {
         run_until(machine, max_frames, |m| m.peek_ram(MARKER) == DONE)
     }
 
-    /// `LDA #value`, `STA addr`.
-    fn store(addr: u16, value: u8) -> Vec<u8> {
-        let [lo, hi] = addr.to_le_bytes();
-        vec![0xA9, value, 0x8D, lo, hi]
-    }
-
-    /// A device control block of the SIOV test program: buffer `$4000`, `DTIMLO` = 7 and
-    /// `DBYT` = 128 (REQ-623).
-    #[derive(Clone, Copy)]
-    struct Dcb {
-        /// `DDEVIC`.
-        device: u8,
-        /// `DUNIT`.
-        unit: u8,
-        /// `DCOMND`.
-        command: u8,
-        /// `DSTATS` (the direction).
-        stats: u8,
-        /// `DAUX1` (`DAUX2` is 0).
-        aux: u8,
-    }
-
-    /// A Read of sector `aux` from D1: into `$4000`.
-    const fn read_sector(aux: u8) -> Dcb {
-        Dcb {
-            device: 0x31,
-            unit: 0x01,
-            command: 0x52,
-            stats: 0x40,
-            aux,
-        }
-    }
-
-    /// The SIOV test program of REQ-623: `prefix`, then it fills the device control block,
-    /// executes `JSR $E459`, stores Y at `$0680` and the processor status at `$0681`, writes
-    /// `$A5` to `$0600` and loops.
-    fn siov_program(prefix: &[u8], dcb: Dcb) -> Vec<u8> {
-        let mut code = prefix.to_vec();
-        for (addr, value) in [
-            (0x0300, dcb.device),
-            (0x0301, dcb.unit),
-            (0x0302, dcb.command),
-            (0x0303, dcb.stats),
-            (0x0304, 0x00),
-            (0x0305, 0x40),
-            (0x0306, 0x07),
-            (0x0308, 0x80),
-            (0x0309, 0x00),
-            (0x030A, dcb.aux),
-            (0x030B, 0x00),
-        ] {
-            code.extend(store(addr, value));
-        }
-        code.extend([
-            0x20, 0x59, 0xE4, // JSR $E459
-            0x8C, 0x80, 0x06, // STY $0680
-            0x08, // PHP
-            0x68, // PLA
-            0x8D, 0x81, 0x06, // STA $0681
-            0xA9, 0xA5, // LDA #$A5
-            0x8D, 0x00, 0x06, // STA $0600
-        ]);
-        // JMP to itself: the code starts at $0706.
-        let [lo, hi] = (0x0706 + u16::try_from(code.len()).unwrap()).to_le_bytes();
-        code.extend([0x4C, lo, hi]);
-        code
-    }
-
-    /// Fills `$4000-$407F` with `$5A`: `LDX #$7F`, `LDA #$5A`, `STA $4000,X`, `DEX`, `BPL`.
-    const FILL_5A: [u8; 10] = [0xA2, 0x7F, 0xA9, 0x5A, 0x9D, 0x00, 0x40, 0xCA, 0x10, 0xFA];
-
-    /// The 128 bytes at `$4000`.
-    fn buffer(machine: &Machine) -> Vec<u8> {
-        (BUFFER..BUFFER + 128)
-            .map(|a| machine.peek_ram(a))
-            .collect()
-    }
-
     /// Boots the SIOV test program of `prefix` and `dcb` with `AltirraOS` and the SIOV
     /// shortcut on, and waits for `$0600` = `$A5`.
     fn run_siov(prefix: &[u8], dcb: Dcb, name: &str) -> Machine {
@@ -1076,6 +1009,59 @@ mod disks {
         assert_eq!(m.peek_ram(RESULT_Y), 0x01, "3: Y");
         let sector = m.disk().unwrap().sector(5).unwrap();
         assert_eq!(sector, [0x5A; 128].as_slice(), "3: sector 5 of the image");
+    }
+
+    /// Verifies REQ-018: after a program writes sector 5 of the test disk in D1:, a state
+    /// saved there restores into a new machine with the original disk: the exported ATR bytes
+    /// and the change flag match the saved disk, and the frame buffers and the audio sample
+    /// bits of the next 100 frames match the uninterrupted run (criterion 2). The serial path
+    /// runs the write (the SIOV shortcut is off), so the state carries the SIO bus too.
+    #[test]
+    fn save_state_after_disk_write() {
+        let put = Dcb {
+            device: 0x31,
+            unit: 0x01,
+            command: 0x50,
+            stats: 0x80,
+            aux: 5,
+        };
+        let original = siov_image(&siov_program(&FILL_5A, put));
+        let mut reference = machine(original.clone(), VideoStandard::Ntsc, false);
+        let frames = boot_frames(&mut reference, SIOV_FRAMES);
+        assert!(
+            frames.is_some(),
+            "no $A5 at $0600 after {SIOV_FRAMES} frames"
+        );
+        let saved = reference.disk().unwrap();
+        let expected_atr = saved.to_atr();
+        let expected_changed = saved.changed();
+        assert!(expected_changed, "a write sets the change flag");
+        let state = reference.save_state();
+        let mut restored = machine(original, VideoStandard::Ntsc, false);
+        restored.load_state(&state).unwrap();
+        let loaded = restored.disk().unwrap();
+        assert_eq!(loaded.to_atr(), expected_atr, "the exported ATR bytes");
+        assert_eq!(loaded.changed(), expected_changed, "the change flag");
+        let mut audio_reference = Vec::new();
+        let mut audio_restored = Vec::new();
+        for frame in 0..100 {
+            reference.run_frame();
+            restored.run_frame();
+            assert_eq!(restored.frame(), reference.frame(), "frame {frame}");
+            reference.drain_audio(&mut audio_reference);
+            restored.drain_audio(&mut audio_restored);
+            assert_eq!(
+                audio_reference.len(),
+                audio_restored.len(),
+                "sample count after frame {frame}"
+            );
+        }
+        let same = audio_reference
+            .iter()
+            .zip(&audio_restored)
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+        assert!(same, "equal audio sample bits");
+        assert_eq!(restored, reference, "machine state after frame 100");
     }
 
     /// Verifies REQ-623: fast SIO does not handle a request for another device, a cassette
