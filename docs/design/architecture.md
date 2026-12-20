@@ -108,7 +108,7 @@ The format, all numbers little-endian:
 | Part | Contents |
 | --- | --- |
 | Signature | 8 bytes `A65XEST` and `$1A` |
-| Version | `u16`, 2 (version 2 adds the SIO bus) |
+| Version | `u16`, 4 (version 4 adds the PIA mode history of REQ-231) |
 | Configuration hash | FNV-1a 64 of the video standard, the audio sample rate, the OS ROM, the BASIC ROM and whether a cartridge is inserted |
 | Machine | The fields of `Machine` in their order: CPU, memory (RAM, then the cartridge: the FNV-1a 64 hash of its ROM, the bank and the enable flag; then `portb`), ANTIC, GTIA, POKEY, PIA, the SIO bus (`media.md`, "State": all `SioBus` fields except `timing`, with drive D1: and its complete disk image), the PIA CB2 level, and the machine counters. A `Vec` or `VecDeque` is its length as `u64` and the elements. An enum is the index of the variant as `u64`. |
 | Checksum | FNV-1a 64 of all bytes before it |

@@ -10,8 +10,9 @@ use crate::state::{FNV_START, Reader, State, StateError, TIME_LIMIT, Writer, fnv
 /// The first bytes of each save state.
 const SIGNATURE: [u8; 8] = *b"A65XEST\x1A";
 
-/// The format version. A change of the format increments it.
-const VERSION: u16 = 3;
+/// The format version. A change of the format increments it. Version 4 adds the PIA mode
+/// history of REQ-231.
+const VERSION: u16 = 4;
 
 /// The length of the RAM.
 const RAM_SIZE: usize = 0x1_0000;
