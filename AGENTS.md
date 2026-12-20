@@ -9,6 +9,10 @@ for replies and documentation. Preserve code, identifiers and literal output.
 
 ## Choose a workflow
 
+Before choosing a workflow, read `AGENTS.local.md` in the repository root if it exists.
+Its local preferences override the defaults below. Include applicable preferences in teammate
+briefs because Git does not copy this file to new worktrees.
+
 - **One agent:** If delegation is unavailable, restricted or unnecessary, do the work
   yourself. Plan, implement, test and review each package in dependency order. Apply both
   the lead and teammate checks. Use the current checkout and preserve unrelated changes.
