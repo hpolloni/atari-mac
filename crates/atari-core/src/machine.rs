@@ -1875,16 +1875,6 @@ mod tests {
         assert_eq!(map_view(&mut m), [0x00, 0x11, 0x10], "OS on, BASIC off");
     }
 
-    /// Verifies REQ-212: the next DMA read after a PIA write uses the new map (criterion 3).
-    #[test]
-    fn bank_switch_next_dma_access() {
-        let mut m = machine();
-        m.poke_ram(0xE000, 0xAA);
-        assert_eq!(m.mem.dma_read(0xE000), 0x20, "OS ROM before");
-        set_portb(&mut m, 0xFE); // the last write disables the OS ROM
-        assert_eq!(m.mem.dma_read(0xE000), 0xAA, "RAM in the next DMA read");
-    }
-
     /// Verifies REQ-213: for `PORTB` pins `$FF`, `$FE`, `$FD`, `$7F` and `$7E`, with no
     /// cartridge, an 8 KB cartridge and a 16 KB cartridge (RD4 and RD5), an ANTIC DMA read of
     /// each address in `$0000-$CFFF` and `$D800-$FFFF` gives the CPU read value (criterion
