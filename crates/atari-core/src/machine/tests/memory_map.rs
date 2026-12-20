@@ -7,6 +7,28 @@ use super::{
 };
 use crate::antic::DmaMemory as _;
 
+/// Pokes `code` into the RAM at `start`, ends the power-on reset sequence, starts the CPU at
+/// `start`, and runs `cycles` machine cycles. The reset sequence ends when the vector load
+/// gives the program counter a value above zero; the test fixtures have a vector above zero.
+/// The caller checks the CPU registers afterwards.
+fn run_ram_code(m: &mut Machine, code: &[u8], start: u16, cycles: u32) {
+    for (addr, byte) in (start..).zip(code) {
+        m.poke_ram(addr, *byte);
+    }
+    for _ in 0..64 {
+        if m.cpu().registers().pc != 0 {
+            break;
+        }
+        m.run_cycle();
+    }
+    assert_ne!(m.cpu().registers().pc, 0, "the reset sequence ended");
+    // At this point the CPU waits at a boundary: give it the program address.
+    m.cpu_mut().registers_mut().pc = start;
+    for _ in 0..cycles {
+        m.run_cycle();
+    }
+}
+
 /// Verifies REQ-209: with `PORTB` pin 7 = 1, a CPU write and then a CPU read of each
 /// address in `$5000-$57FF` give the written value (RAM) (criterion 3).
 #[test]
@@ -75,16 +97,24 @@ fn cartridge_rd4_before_ram() {
 fn bank_switch_next_cpu_access() {
     let mut m = machine();
     m.poke_ram(0xE000, 0xAA);
-    // The setup of criterion 1: `set_portb` leaves `DDRB` = `$FF` (all outputs) and the
-    // output register = `$FF`, so the pins are `$FF`. `PBCTL` = `$3C` selects the data
-    // register, so a write to `$D301` goes to the output register.
+    // The setup of criterion 1: all bits output (`DDRB` = `$FF`), the output register
+    // `$FF`, and `PBCTL` = `$3C` selects the data register. The OS ROM shows at `$E000`.
     set_portb(&mut m, 0xFF);
     cpu_write(&mut m, 0xD303, 0x3C);
     assert_eq!(cpu_read(&mut m, 0xE000), 0x20, "OS image byte $2000 before");
-    // LDA #$FE, STA $D301: pin 0 goes low, and the OS ROM is off after this write.
-    cpu_write(&mut m, 0xD301, 0xFE);
-    // LDA $E000: the next access gives RAM.
-    assert_eq!(cpu_read(&mut m, 0xE000), 0xAA, "RAM after the write");
+    // The program of criterion 1, in the RAM at $0300. The last two jumps form a loop that
+    // changes nothing, so register A keeps its value.
+    let code = [
+        0xA9, 0xFE, // LDA #$FE
+        0x8D, 0x01, 0xD3, // STA $D301: pin 0 goes low, the OS ROM is off after this write
+        0xAD, 0x00, 0xE0, // LDA $E000: the next instruction reads RAM
+        0x4C, 0x0B, 0x03, // JMP $030B
+        0x4C, 0x0B, 0x03, // $030B: JMP $030B
+    ];
+    run_ram_code(&mut m, &code, 0x0300, 200);
+    assert_eq!(m.cpu().registers().a, 0xAA, "A after LDA $E000");
+    // The map changed under the running program: a direct read gives RAM too.
+    assert_eq!(cpu_read(&mut m, 0xE000), 0xAA, "RAM after the program");
 }
 
 /// Verifies REQ-212: code in RAM: a write of `$01` to `DDRB` (output register `$00`)
@@ -93,16 +123,25 @@ fn bank_switch_next_cpu_access() {
 fn ddrb_switch_next_cpu_access() {
     let mut m = machine();
     m.poke_ram(0xE000, 0xAA);
-    // The setup of criterion 2: output register = `$00`, `DDRB` = `$00`, and `PBCTL` =
+    // The setup of criterion 2: the output register `$00`, `DDRB` = `$00`, and `PBCTL` =
     // `$38` selects `DDRB`. All bits are inputs; bits 0, 1 and 7 pull up, so the OS ROM
     // shows at `$E000`.
     set_ddrb_orb(&mut m, 0x00, 0x00);
     cpu_write(&mut m, 0xD303, 0x38);
     assert_eq!(cpu_read(&mut m, 0xE000), 0x20, "OS image byte $2000 before");
-    // LDA #$01, STA $D301: bit 0 becomes an output at level 0, and the OS ROM is off.
-    cpu_write(&mut m, 0xD301, 0x01);
-    // LDA $E000: the next access gives RAM.
-    assert_eq!(cpu_read(&mut m, 0xE000), 0xAA, "RAM after the write");
+    // The program of criterion 2, in the RAM at $0300. The write of `$01` makes bit 0 an
+    // output at level 0: pin 0 goes low and the OS ROM is off.
+    let code = [
+        0xA9, 0x01, // LDA #$01
+        0x8D, 0x01, 0xD3, // STA $D301: DDRB = $01
+        0xAD, 0x00, 0xE0, // LDA $E000: the next instruction reads RAM
+        0x4C, 0x0B, 0x03, // JMP $030B
+        0x4C, 0x0B, 0x03, // $030B: JMP $030B
+    ];
+    run_ram_code(&mut m, &code, 0x0300, 200);
+    assert_eq!(m.cpu().registers().a, 0xAA, "A after LDA $E000");
+    // The map changed under the running program: a direct read gives RAM too.
+    assert_eq!(cpu_read(&mut m, 0xE000), 0xAA, "RAM after the program");
 }
 
 /// Verifies REQ-213: with `PORTB` pins = `$FF`, an ANTIC DMA read of `$E000` gives OS image
