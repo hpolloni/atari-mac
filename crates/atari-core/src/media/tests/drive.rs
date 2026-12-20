@@ -421,8 +421,9 @@ fn req634_percom_blocks() {
 }
 
 /// Verifies REQ-635: Write Percom block sets the geometry of the next Format `$21` only, a
-/// new insertion or the SD block resets it, an 80-track block gives `45`, and the step
-/// rate and drive-present bytes are ignored (criteria 1-6).
+/// new insertion or the SD block resets it, an 80-track block gives `45`, the step
+/// rate and drive-present bytes are ignored, and an ED block cancels a previous DD
+/// selection (criteria 1-7).
 #[test]
 fn req635_write_percom() {
     let sd = sd_file();
@@ -489,6 +490,19 @@ fn req635_write_percom() {
         "6: reply"
     );
     assert_eq!(format(&mut host), Geometry::DD, "6: format");
+
+    let mut host = Host::ntsc(Some(load(&sd)));
+    assert_eq!(
+        host.write(0x4F, 0, &DD_BLOCK),
+        [0x41, 0x41, 0x43],
+        "7: DD block"
+    );
+    assert_eq!(
+        host.write(0x4F, 0, &ED_BLOCK),
+        [0x41, 0x41, 0x43],
+        "7: ED block"
+    );
+    assert_eq!(format(&mut host), Geometry::SD, "7: format");
 }
 
 /// The time of the last command: from the end of the stop bit of the last ACK byte to the
