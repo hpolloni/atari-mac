@@ -1089,8 +1089,7 @@ fn irq_waits_for_long_instructions() {
     }
 }
 
-/// Verifies REQ-118 (criterion 1): a line asserted in the first cycle of a `NOP` starts the
-/// sequence after the `NOP`.
+/// Verifies REQ-118 (criterion 1): the sequence starts in cycle N+2 for a line high in cycle N.
 #[test]
 fn nmi_two_cycle_recognition_delay() {
     let mut d = Driver::new();
@@ -1099,8 +1098,7 @@ fn nmi_two_cycle_recognition_delay() {
     assert_eq!(d.nmi_starts(), [7], "NMI sequence");
 }
 
-/// Verifies REQ-118 (criterion 2): a line asserted in the last cycle runs one more
-/// instruction.
+/// Verifies REQ-118 (criterion 2): a line in the last cycle runs one more instruction.
 #[test]
 fn nmi_in_last_cycle_runs_next_instruction() {
     let mut d = Driver::new();
@@ -1134,13 +1132,19 @@ fn pushed_return(d: &Driver) -> u16 {
     u16::from_le_bytes([w[1].1, w[0].1])
 }
 
+/// Checks the first IRQ start, the pushed return address and the pushed `I` bit.
+fn check_irq(d: &Driver, start: u32, target: u16, i_set: bool) {
+    assert_eq!(d.irq_starts(), [start], "IRQ sequence");
+    assert_eq!(pushed_return(d), target, "return address");
+    assert_eq!(d.writes()[2].1 & I != 0, i_set, "pushed I");
+}
+
 /// Verifies REQ-119 (criterion 1): `CLI` delays the IRQ by one instruction.
 #[test]
 fn cli_delays_irq_one_instruction() {
     let mut d = pending_irq(&[0x58]); // CLI
     d.run_to(30);
-    assert_eq!(d.irq_starts(), [5], "IRQ sequence");
-    assert_eq!(pushed_return(&d), 0x0202, "return address");
+    check_irq(&d, 5, 0x0202, false);
 }
 
 /// Verifies REQ-119 (criterion 2): `PLP` delays the IRQ by one instruction.
@@ -1150,8 +1154,7 @@ fn plp_delays_irq_one_instruction() {
     d.regs().s = 0xFE;
     d.set(0x01FF, 0x20);
     d.run_to(30);
-    assert_eq!(d.irq_starts(), [7], "IRQ sequence");
-    assert_eq!(pushed_return(&d), 0x0202, "return address");
+    check_irq(&d, 7, 0x0202, false);
 }
 
 /// Verifies REQ-119 (criterion 3): `RTI` that clears `I` allows the IRQ at once.
@@ -1161,8 +1164,7 @@ fn rti_irq_immediate() {
     d.regs().s = 0xFC;
     d.load(0x01FD, &[0x20, 0x00, 0x04]);
     d.run_to(30);
-    assert_eq!(d.irq_starts(), [7], "IRQ sequence");
-    assert_eq!(pushed_return(&d), 0x0400, "return address");
+    check_irq(&d, 7, 0x0400, false);
 }
 
 /// Verifies REQ-120 (criterion 1): `CLI`+`SEI` dispatches the IRQ with `I` = 1 pushed.
@@ -1170,9 +1172,7 @@ fn rti_irq_immediate() {
 fn cli_sei_irq_with_i_set() {
     let mut d = pending_irq(&[0x58, 0x78]); // CLI, SEI
     d.run_to(30);
-    assert_eq!(d.irq_starts(), [5], "IRQ sequence");
-    assert_eq!(pushed_return(&d), 0x0202, "return address");
-    assert_eq!(d.writes()[2].1 & I, I, "pushed I");
+    check_irq(&d, 5, 0x0202, true);
 }
 
 /// Verifies REQ-120 (criterion 2): `CLI`+`PLP` dispatches the IRQ with `I` = 1 pushed.
@@ -1182,14 +1182,10 @@ fn cli_plp_irq_with_i_set() {
     d.regs().s = 0xFE;
     d.set(0x01FF, 0x24);
     d.run_to(30);
-    assert_eq!(d.irq_starts(), [7], "IRQ sequence");
-    assert_eq!(pushed_return(&d), 0x0202, "return address");
-    assert_eq!(d.writes()[2].1 & I, I, "pushed I");
+    check_irq(&d, 7, 0x0202, true);
 }
 
-/// Verifies REQ-120 (criterion 3, the pairs `CLI`+`RTI` and `PLP`+`RTI`): no IRQ is
-/// dispatched. The pairs `PLP`+`SEI` and `PLP`+`PLP` are not in this test: the poll rule of
-/// `cpu.md` dispatches the IRQ for them (`cpu.md`, open issue 2).
+/// Verifies REQ-120 (criterion 3): the pairs `CLI`+`RTI` and `PLP`+`RTI` dispatch no IRQ.
 #[test]
 fn pairs_without_irq_dispatch() {
     // CLI, RTI (pulls P = $24, returns to $0300).
@@ -1206,8 +1202,7 @@ fn pairs_without_irq_dispatch() {
     assert!(d.irq_starts().is_empty(), "PLP+RTI");
 }
 
-/// Verifies REQ-120 (criterion 4): after an `RTI` that clears `I`, the IRQ comes before the
-/// next instruction.
+/// Verifies REQ-120 (criterion 4): the IRQ precedes the instruction after an `RTI` clearing `I`.
 #[test]
 fn rti_pairs_irq_after_rti() {
     for second in [0x78, 0x40, 0x28] {
@@ -1216,9 +1211,19 @@ fn rti_pairs_irq_after_rti() {
         d.load(0x01FD, &[0x20, 0x00, 0x04]);
         d.set(0x0400, second);
         d.run_to(30);
-        assert_eq!(d.irq_starts(), [7], "IRQ sequence before {second:02X}");
-        assert_eq!(pushed_return(&d), 0x0400, "return address");
-        assert_eq!(d.writes()[2].1 & I, 0, "pushed I");
+        check_irq(&d, 7, 0x0400, false);
+    }
+}
+
+/// Verifies REQ-120 (criterion 5): both `PLP` pairs dispatch the IRQ with `I` = 1 pushed.
+#[test]
+fn plp_pairs_irq_with_i_set() {
+    for (second, start) in [(0x78_u8, 7), (0x28, 9)] {
+        let mut d = pending_irq(&[0x28, second]); // PLP, then SEI or PLP
+        d.set(0x01FE, 0x20);
+        d.set(0x01FF, 0x24);
+        d.run_to(30);
+        check_irq(&d, start, 0x0202, true);
     }
 }
 
@@ -1251,8 +1256,7 @@ fn taken_branch_delays_nmi() {
     assert_eq!(sequence_start(&d, true), 6, "NMI sequence");
 }
 
-/// Verifies REQ-121 (criterion 2): a line asserted in the first cycle of the branch is not
-/// delayed.
+/// Verifies REQ-121 (criterion 2): a line in the first cycle of the branch is not delayed.
 #[test]
 fn taken_branch_early_nmi_no_delay() {
     let d = branch_driver(&[0xD0, 0x02], START, 0, 1, true);
@@ -1273,8 +1277,7 @@ fn not_taken_branch_no_delay() {
     assert_eq!(sequence_start(&d, true), 3, "NMI sequence");
 }
 
-/// Runs the jump instructions of REQ-121 criterion 5 with the NMI or IRQ line. The pulled
-/// `P` of `RTI` has `I` = 0.
+/// Runs the jumps of REQ-121 criterion 5 with both lines. The pulled `P` of `RTI` has `I` = 0.
 fn check_jumps(nmi: bool) {
     let cases: [(&[u8], u32, u32); 4] = [
         (&[0x4C, 0x00, 0x03], 2, 4), // JMP $0300
@@ -1325,8 +1328,7 @@ fn taken_branch_delays_irq() {
     check_jumps(false);
 }
 
-/// A driver with an IRQ sequence in cycles 3 to 9 (IRQ handler `LSR $5000`) and the NMI
-/// line high from cycle `n`.
+/// An IRQ sequence in cycles 3 to 9 (handler `LSR $5000`) and the NMI line high from cycle `n`.
 fn irq_then_nmi(n: u32) -> Driver {
     let mut d = Driver::new();
     d.load(IRQ_HANDLER, &[0x4E, 0x00, 0x50]); // LSR $5000
@@ -1337,8 +1339,7 @@ fn irq_then_nmi(n: u32) -> Driver {
     d
 }
 
-/// Verifies REQ-122 (criterion 1): S = N-5, the NMI comes after the first handler
-/// instruction.
+/// Verifies REQ-122 (criterion 1): S = N-5, the NMI runs after the first handler instruction.
 #[test]
 fn nmi_after_irq_handler_first_instruction() {
     let d = irq_then_nmi(8);
@@ -1367,8 +1368,7 @@ fn nmi_hijacks_irq_sequence() {
     }
 }
 
-/// Verifies REQ-122 (criterion 4): the NMI hijacks a `BRK` that starts in cycle 7, and the
-/// pushed `B` stays 1.
+/// Verifies REQ-122 (criterion 4): the NMI hijacks a `BRK` in cycle 7; the pushed `B` stays 1.
 #[test]
 fn nmi_hijacks_brk_with_b_set() {
     let run = |n: u32| {

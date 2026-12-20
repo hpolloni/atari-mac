@@ -344,8 +344,7 @@ The integration tests are in `crates/harness/tests/` (see [test-harness.md](test
 - `cpu_single_step.rs` reads `test-data/single-step/6502/<opcode>.json`. For each case it
   loads the initial state into a `FlatBus` with `registers_mut`, calls `tick` once for each
   entry of `cycles`, and compares the bus log and the final state. Each test in the table
-  below runs the files of one group of opcodes. `single_step_decimal` runs only the cases
-  with `D` = 1.
+  below runs the files of one group of opcodes. The decimal tests include all cases with `D` = 1.
 - `cpu_functional.rs` runs `test-data/klaus/6502_functional_test.bin` on a `FlatBus`.
 
 The unit tests are in `crates/atari-core/src/cpu.rs`, module `tests`. They use a test
@@ -376,7 +375,7 @@ call `tick` if the script halts cycle `c`. A `TestBus` records each access as
 | REQ-117 | `cpu/tests.rs` unit tests `nmi_waits_for_seven_cycle_instruction`, `nmi_waits_for_eight_cycle_rmw`, `irq_waits_for_long_instructions` |
 | REQ-118 | `cpu/tests.rs` unit tests `nmi_two_cycle_recognition_delay`, `nmi_in_last_cycle_runs_next_instruction`, `irq_two_cycle_recognition_delay` |
 | REQ-119 | `cpu/tests.rs` unit tests `cli_delays_irq_one_instruction`, `plp_delays_irq_one_instruction`, `rti_irq_immediate` |
-| REQ-120 | `cpu/tests.rs` unit tests `cli_sei_irq_with_i_set`, `cli_plp_irq_with_i_set`, `pairs_without_irq_dispatch`, `rti_pairs_irq_after_rti` |
+| REQ-120 | `cpu/tests.rs` unit tests `cli_sei_irq_with_i_set`, `cli_plp_irq_with_i_set`, `pairs_without_irq_dispatch`, `rti_pairs_irq_after_rti`, `plp_pairs_irq_with_i_set` (5) |
 | REQ-121 | `cpu/tests.rs` unit tests `taken_branch_delays_nmi`, `taken_branch_early_nmi_no_delay`, `page_cross_branch_no_delay`, `not_taken_branch_no_delay`, `jump_instructions_no_delay`, `taken_branch_delays_irq` |
 | REQ-122 | `cpu/tests.rs` unit tests `nmi_after_irq_handler_first_instruction` (S = N-5), `nmi_lost_when_irq_starts_four_cycles_before` (S = N-4), `nmi_hijacks_irq_sequence` (S = N-3 to N+1), `nmi_hijacks_brk_with_b_set` (`BRK`, S = N-5 to N+1) |
 | REQ-123 | `cpu/tests.rs` unit tests `handler_first_instruction_always_runs`, `nmi_handler_first_instruction_before_second_nmi`, `nmi_hijacks_brk_as_first_handler_instruction` |
@@ -409,10 +408,7 @@ New tests in this plan, one line each:
    instruction. That model cannot give the per-cycle interrupt poll (REQ-118 to REQ-122) or
    the repeated reads during RDY (REQ-126). This design replaces it with `Cpu::tick`. The
    machine skeleton must change to match.
-2. HRM 3.4 says that `PLP`+`SEI` dispatches no IRQ. The poll rule of this design gives an IRQ
-   after `PLP` (`I` = 0) + `SEI`, the same as for `CLI`+`SEI`. The test `pairs_without_irq_dispatch`
-   will show the difference. The HRM statement needs a second source before the design
-   changes.
+2. Resolved by OI-007: the poll rule applies to both `PLP`+`SEI` and `PLP`+`PLP`.
 3. The discard of an NMI edge sampled in cycle 5 of a sequence is a model of HRM Figure 2.
    The HRM gives no internal reason for it. Tests at other values of N must confirm that the
    model is correct at all scan line positions, not only for the ANTIC NMI at cycle 8.
