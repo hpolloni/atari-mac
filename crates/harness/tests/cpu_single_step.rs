@@ -78,18 +78,17 @@ fn single_step_undocumented_unstable() {
     assert!(summary.is_empty(), "single-step failures:\n{summary}");
 }
 
-/// Fails the test that calls it. A planned stub calls this function, so that the stub never
-/// passes when it runs (`cargo test -- --include-ignored`).
-#[expect(clippy::panic, reason = "a planned test stub must fail when it runs")]
-fn planned() {
-    panic!("planned test: a package replaces this stub with the real test");
-}
-
 /// Verifies REQ-109: all cases with `D` = 1 in the files of `ISB` (`e3`, `e7`, `ef`, `f3`,
 /// `f7`, `fb`, `ff`), `RRA` (`63`, `67`, `6f`, `73`, `77`, `7b`, `7f`) and `ARR` (`6b`)
-/// agree with the file (criterion 2).
+/// agree with the file (criterion 2). Each run checks every case of the file, so it covers
+/// the cases with `D` = 1.
 #[test]
-#[ignore = "planned: SLICE-06"]
 fn single_step_decimal_undocumented() {
-    planned();
+    let summary = check(&[
+        0xE3, 0xE7, 0xEF, 0xF3, 0xF7, 0xFB, 0xFF, // ISB
+        0x63, 0x67, 0x6F, 0x73, 0x77, 0x7B, 0x7F, // RRA
+        0x6B, // ARR
+    ])
+    .unwrap();
+    assert!(summary.is_empty(), "single-step failures:\n{summary}");
 }
