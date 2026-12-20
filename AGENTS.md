@@ -1,7 +1,7 @@
 # Agent instructions
 
-An Atari 65XE emulator in Rust, exact to the CPU cycle. The core is `crates/atari-core` (no
-dependencies), the test harness and the specification gates are `crates/harness`, and the
+An Atari 65XE emulator in Rust, exact to the CPU cycle. The core is `crates/atari-core` (`log`
+only, REQ-015), the test harness and the specification gates are `crates/harness`, and the
 macOS frontend is the root crate `atari-mac`. `README.md` gives the layout and the commands.
 
 Read and follow [Simplified Technical English](docs/simplified-technical-english.md)

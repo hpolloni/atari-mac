@@ -118,7 +118,7 @@ The other references are in the registry [docs/spec/references/](docs/spec/refer
 
 | Path | Contents |
 | --- | --- |
-| `crates/atari-core/` | The emulator core: CPU, ANTIC, GTIA, POKEY, PIA, memory map and media. No dependencies. |
+| `crates/atari-core/` | The emulator core: CPU, ANTIC, GTIA, POKEY, PIA, memory map and media. Its only dependency is `log`. |
 | `crates/harness/` | The test harness (`atari-harness`), the specification gates and the golden frame images |
 | `src/`, `tests/` | The `atari-mac` frontend binary and its tests |
 | `docs/` | Specification, design and plan |
