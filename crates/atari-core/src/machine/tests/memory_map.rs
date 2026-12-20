@@ -2,11 +2,10 @@
 //! (`docs/design/system.md`, "Test plan").
 
 use super::{
-    Machine, cart_8k, cart_16k, config, cpu_read, cpu_write, machine, machine_with, maxflash,
-    os_rom, set_portb,
+    Machine, RESET_MAP, cart_8k, cart_16k, config, cpu_read, cpu_write, machine, machine_with,
+    map_view, maxflash, os_rom, set_ddrb_orb, set_portb,
 };
 use crate::antic::DmaMemory as _;
-use crate::planned::planned;
 
 /// Verifies REQ-209: with `PORTB` pin 7 = 1, a CPU write and then a CPU read of each
 /// address in `$5000-$57FF` give the written value (RAM) (criterion 3).
@@ -73,17 +72,37 @@ fn cartridge_rd4_before_ram() {
 /// Verifies REQ-212: code in RAM: `STA $D301` with `$FE` disables the OS ROM, and the next
 /// instruction `LDA $E000` reads the RAM value `$AA` (criterion 1).
 #[test]
-#[ignore = "planned: SLICE-06"]
 fn bank_switch_next_cpu_access() {
-    planned();
+    let mut m = machine();
+    m.poke_ram(0xE000, 0xAA);
+    // The setup of criterion 1: `set_portb` leaves `DDRB` = `$FF` (all outputs) and the
+    // output register = `$FF`, so the pins are `$FF`. `PBCTL` = `$3C` selects the data
+    // register, so a write to `$D301` goes to the output register.
+    set_portb(&mut m, 0xFF);
+    cpu_write(&mut m, 0xD303, 0x3C);
+    assert_eq!(cpu_read(&mut m, 0xE000), 0x20, "OS image byte $2000 before");
+    // LDA #$FE, STA $D301: pin 0 goes low, and the OS ROM is off after this write.
+    cpu_write(&mut m, 0xD301, 0xFE);
+    // LDA $E000: the next access gives RAM.
+    assert_eq!(cpu_read(&mut m, 0xE000), 0xAA, "RAM after the write");
 }
 
 /// Verifies REQ-212: code in RAM: a write of `$01` to `DDRB` (output register `$00`)
 /// disables the OS ROM, and the next `LDA $E000` reads the RAM value `$AA` (criterion 2).
 #[test]
-#[ignore = "planned: SLICE-06"]
 fn ddrb_switch_next_cpu_access() {
-    planned();
+    let mut m = machine();
+    m.poke_ram(0xE000, 0xAA);
+    // The setup of criterion 2: output register = `$00`, `DDRB` = `$00`, and `PBCTL` =
+    // `$38` selects `DDRB`. All bits are inputs; bits 0, 1 and 7 pull up, so the OS ROM
+    // shows at `$E000`.
+    set_ddrb_orb(&mut m, 0x00, 0x00);
+    cpu_write(&mut m, 0xD303, 0x38);
+    assert_eq!(cpu_read(&mut m, 0xE000), 0x20, "OS image byte $2000 before");
+    // LDA #$01, STA $D301: bit 0 becomes an output at level 0, and the OS ROM is off.
+    cpu_write(&mut m, 0xD301, 0x01);
+    // LDA $E000: the next access gives RAM.
+    assert_eq!(cpu_read(&mut m, 0xE000), 0xAA, "RAM after the write");
 }
 
 /// Verifies REQ-213: with `PORTB` pins = `$FF`, an ANTIC DMA read of `$E000` gives OS image
@@ -128,23 +147,46 @@ fn dma_read_no_side_effects() {
 /// Verifies REQ-214: with no cartridge, a CPU read of each address in `$D500-$D5FF` gives
 /// `$FF` (criterion 2).
 #[test]
-#[ignore = "planned: SLICE-06"]
 fn cartridge_control_without_cartridge_reads_ff() {
-    planned();
+    let mut m = machine();
+    for addr in 0xD500..=0xD5FF_u16 {
+        assert_eq!(cpu_read(&mut m, addr), 0xFF, "CPU read of ${addr:04X}");
+    }
 }
 
 /// Verifies REQ-214: a test cartridge that returns `None` for `$D500` gives `$FF` for a CPU
 /// read of `$D500` (criterion 3).
 #[test]
-#[ignore = "planned: SLICE-06"]
 fn undriven_cartridge_control_reads_ff() {
-    planned();
+    // A 16 KB cartridge: it drives its ROM at `$8000-$BFFF`, but no cartridge kind drives
+    // the data bus for a read of `$D5xx` (the control accesses select a bank only).
+    let mut m = machine_with(Some(cart_16k()));
+    assert_eq!(cpu_read(&mut m, 0x8000), 0xCC, "the cartridge drives $8000");
+    assert_eq!(cpu_read(&mut m, 0xA000), 0xCC, "the cartridge drives $A000");
+    assert_eq!(cpu_read(&mut m, 0xD500), 0xFF, "CPU read of $D500");
 }
 
 /// Verifies REQ-223: while `PORTB` bits 2-6 read 1 as floating bits, CPU reads of `$C000`,
 /// `$A000` and `$5000` give the same values as before the write to `DDRB` (criterion 6).
 #[test]
-#[ignore = "planned: SLICE-06"]
 fn floating_bits_do_not_change_map() {
-    planned();
+    let mut m = machine();
+    // All bits output 1: the pins are `$FF`, and bits 2-6 output 1, so they read 1 as
+    // floating bits when they become inputs.
+    set_ddrb_orb(&mut m, 0xFF, 0xFF);
+    let before = map_view(&mut m);
+    assert_eq!(before, RESET_MAP, "the map before the write to DDRB");
+    // Bits 2-6 become inputs.
+    cpu_write(&mut m, 0xD303, 0x00); // PBCTL: select DDRB
+    cpu_write(&mut m, 0xD301, 0x00);
+    cpu_write(&mut m, 0xD303, 0x04); // PBCTL: select the data register
+    // While the bits float high, a read of PORTB shows them as 1 ...
+    assert_eq!(
+        cpu_read(&mut m, 0xD301),
+        0xFF,
+        "bits 2-6 read 1 as floating"
+    );
+    // ... and the map does not change: the memory map sees only the pull-ups on bits 0, 1
+    // and 7 (REQ-211), which keep their levels here.
+    assert_eq!(map_view(&mut m), before, "the map while the bits float");
 }
