@@ -1881,8 +1881,8 @@ mod tests {
         let mut m = machine();
         m.poke_ram(0xE000, 0xAA);
         assert_eq!(m.mem.dma_read(0xE000), 0x20, "OS ROM before");
-        set_portb(&mut m, 0xFE);
-        assert_eq!(m.mem.dma_read(0xE000), 0xAA, "RAM after the write");
+        set_portb(&mut m, 0xFE); // the last write disables the OS ROM
+        assert_eq!(m.mem.dma_read(0xE000), 0xAA, "RAM in the next DMA read");
     }
 
     /// Verifies REQ-213: for `PORTB` pins `$FF`, `$FE`, `$FD`, `$7F` and `$7E`, with no

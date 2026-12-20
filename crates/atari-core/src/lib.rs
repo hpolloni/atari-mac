@@ -1,8 +1,9 @@
 //! Emulation core for the Atari 65XE.
 //!
-//! The crate has no dependencies and no I/O. A frontend creates a [`Machine`], calls
-//! [`Machine::run_frame`] once per video frame, shows [`Machine::frame`], plays the audio
-//! from [`Machine::drain_audio`] and sends input with the `Machine` input methods.
+//! The core has no dependency except `log` (REQ-015), for the machine event log (REQ-084),
+//! and no I/O. A frontend creates a [`Machine`], calls [`Machine::run_frame`] once per video
+//! frame, shows [`Machine::frame`], plays the audio from [`Machine::drain_audio`] and sends
+//! input with the `Machine` input methods.
 //!
 //! # Specification
 //!
@@ -43,8 +44,6 @@ pub mod machine;
 pub mod media;
 pub mod palette;
 pub mod pia;
-#[cfg(test)]
-mod planned;
 pub mod pokey;
 pub mod screen;
 pub mod state;
