@@ -144,42 +144,26 @@ fn ddrb_switch_next_cpu_access() {
     assert_eq!(cpu_read(&mut m, 0xE000), 0xAA, "RAM after the program");
 }
 
-/// The number of NOPs before the first write in the phase search of
-/// [`bank_switch_next_dma_access`]. The sled puts the first write after the first few
-/// display-list reads, so the test sees the OS byte from those reads before the switch.
-const SEARCH_SLED: u16 = 1_000;
+/// The NOP sled of [`bank_switch_next_dma_access`], calibrated by measurement on the
+/// deterministic machine: with this sled and the `BIT $10` of the program, the one write of
+/// `$FE` to `$D301` lands in machine cycle 1710, and ANTIC reads `$E000` in the next cycle,
+/// 1711 (the third display-list read of the run). A change of the machine timing moves these
+/// numbers: the test then fails, and the calibration runs again with temporary prints.
+const WRITE_SLED: u16 = 771;
 
-/// The bounds of the phase search of [`bank_switch_next_dma_access`]: this many steps of
-/// the sled length, and this many machine cycles in one step.
-const SEARCH_STEPS: u16 = 64;
-const SEARCH_WINDOW: usize = 4_000;
+/// The machine cycles of one run of [`bank_switch_next_dma_access`]. The calibrated write
+/// is far below this bound.
+const RUN_LIMIT: usize = 2_000;
 
-/// What one step of the phase search observed: the CPU write of `$FE` to `$D301` in
-/// machine cycle `write_cycle`, and the ANTIC display-list read in the next cycle. `dlist`
-/// is the display-list pointer entering that cycle and `dma_data` the byte the read gives.
-/// `rom_reads` counts the display-list reads before the write, and `rom_bytes` is `true`
-/// while every one of them gave the OS byte `$20`.
-struct DmaSwitch {
-    /// The index of the machine cycle of the write.
-    write_cycle: usize,
-    /// The index of the machine cycle of the display-list read.
-    dma_cycle: usize,
-    /// The display-list pointer entering the cycle of the read.
-    dlist: u16,
-    /// The byte that the read gives.
-    dma_data: u8,
-    /// The number of display-list reads before the write.
-    rom_reads: usize,
-    /// Every display-list read before the write gave `$20`.
-    rom_bytes: bool,
-}
-
-/// One step of the phase search: a new machine with the display list at `$E000`, the RAM
-/// byte `$AA` at `$E000`, and a program at $0300: `SEARCH_SLED + sled` NOPs, then a loop
-/// that sets the display list to `$E000` again and writes `$FE` to `$D301`. It runs at most
-/// `limit` machine cycles from the start of the machine. It returns `Some` when a write of
-/// `$FE` to `$D301` is followed by a display-list DMA read, else `None`.
-fn dma_switch_step(sled: u16, limit: usize) -> Option<DmaSwitch> {
+/// Verifies REQ-212: the CPU write that disables the OS ROM is in machine cycle c, and an
+/// ANTIC DMA read of `$E000` in cycle c+1 returns `$AA` (criterion 3). The program in the
+/// RAM at $0300 waits on the sled, sets the display list to `$E000` again, reads `$E000`
+/// (the OS byte `$20`: the OS ROM is on right before), makes the one write of `$FE` to
+/// `$D301`, and then loops without changing anything. ANTIC reads the display list at
+/// `$E000` once per mode line. The test checks the one write, the DMA read of the very next
+/// cycle, its pointer and its byte, and the reads before the write.
+#[test]
+fn bank_switch_next_dma_access() {
     let mut m = machine();
     // The memory control: all bits output, the output register `$FF` (the OS ROM on), and
     // `PBCTL` bit 2 = 1, so a write to `$D301` goes to the output register.
@@ -187,36 +171,42 @@ fn dma_switch_step(sled: u16, limit: usize) -> Option<DmaSwitch> {
     cpu_write(&mut m, 0xD301, 0xFF);
     cpu_write(&mut m, 0xD303, 0x04);
     cpu_write(&mut m, 0xD301, 0xFF);
-    // ANTIC: display-list DMA on (DMACTL bit 5) and the display list at `$E000`.
+    // ANTIC: display-list DMA on (DMACTL bit 5) and the display list at `$E000`. RAM under
+    // it: the byte the switched map shows.
     cpu_write(&mut m, 0xD400, 0x20);
     cpu_write(&mut m, 0xD403, 0xE0);
     cpu_write(&mut m, 0xD402, 0x00);
-    // RAM under the OS ROM area: the byte the switched map shows.
     m.poke_ram(0xE000, 0xAA);
-    // The program: the sled, then the loop at its end. Each pass of the loop sets the
-    // display-list pointer to `$E000`, so a pass without an interim read starts at
-    // `$E000`.
-    let start = 0x0300 + SEARCH_SLED + sled;
-    let mut code = vec![0xEA; usize::from(start - 0x0300)];
+    // The program: the sled, `BIT $10` (an odd cycle count for the phase), then the block
+    // that resets the pointer, reads `$E000`, writes `$FE` to `$D301`, and loops at its own
+    // address (`idle_at`).
+    let block_at = 0x0300 + WRITE_SLED + 2;
+    let idle_at = block_at + 18;
+    let mut code = vec![0xEA; usize::from(WRITE_SLED)];
+    code.extend_from_slice(&[0x24, 0x10]); // BIT $10
     code.extend_from_slice(&[
         0xA9, 0xE0, // LDA #$E0
         0x8D, 0x03, 0xD4, // STA $D403: DLISTH = $E0
         0xA9, 0x00, // LDA #$00
-        0x8D, 0x02, 0xD4, // STA $D402: DLISTL = $00
+        0x8D, 0x02, 0xD4, // STA $D402: DLISTL = $00, the pointer is $E000 again
+        0xAD, 0x00, 0xE0, // LDA $E000: the OS byte, the OS ROM is on right now
         0xA9, 0xFE, // LDA #$FE
-        0x8D, 0x01, 0xD3, // STA $D301: pin 0 goes low, the OS ROM off
-        0x4C, // JMP start: the loop runs again
+        0x8D, 0x01, 0xD3, // STA $D301: the one write, pin 0 goes low
+        0x4C, // JMP idle_at
     ]);
-    code.extend_from_slice(&start.to_le_bytes());
+    code.extend_from_slice(&idle_at.to_le_bytes());
     for (addr, byte) in (0x0300_u16..).zip(&code) {
         m.poke_ram(addr, *byte);
     }
-    // Run the machine and watch the two events of criterion 3 in every cycle.
+    // Run the machine and watch the events of criterion 3 in every cycle.
     let mut started = false;
-    let mut write_cycle: Option<usize> = None;
+    let mut writes = 0_usize;
+    let mut write_cycle = None;
+    let mut os_read = None; // (cycle, value) of the CPU read of $E000
     let mut rom_reads = 0_usize;
     let mut rom_bytes = true;
-    for idx in 0..limit {
+    let mut found = None; // (cycle, pointer, byte) of the DMA read after the write
+    for idx in 0..RUN_LIMIT {
         let dlist = m.antic.debug_state().dlist;
         m.run_cycle();
         if !started && m.cpu().registers().pc != 0 {
@@ -226,15 +216,21 @@ fn dma_switch_step(sled: u16, limit: usize) -> Option<DmaSwitch> {
         }
         let access = m.last_access;
         let out = m.last_out;
-        if matches!(
-            access,
+        match access {
+            Some(BusAccess {
+                addr: 0xE000,
+                value,
+                write: false,
+            }) => os_read = Some((idx, value)),
             Some(BusAccess {
                 addr: 0xD301,
                 value: 0xFE,
-                write: true
-            })
-        ) {
-            write_cycle = Some(idx);
+                write: true,
+            }) => {
+                writes += 1;
+                write_cycle = Some(idx);
+            }
+            _ => {}
         }
         if out.halt && out.dma == DmaKind::DisplayList {
             match write_cycle {
@@ -242,42 +238,31 @@ fn dma_switch_step(sled: u16, limit: usize) -> Option<DmaSwitch> {
                     rom_bytes &= out.dma_data == 0x20;
                     rom_reads += 1;
                 }
-                Some(write) if write + 1 == idx => {
-                    return Some(DmaSwitch {
-                        write_cycle: write,
-                        dma_cycle: idx,
-                        dlist,
-                        dma_data: out.dma_data,
-                        rom_reads,
-                        rom_bytes,
-                    });
-                }
+                Some(write) if write + 1 == idx => found = Some((idx, dlist, out.dma_data)),
                 Some(_) => {}
             }
         }
+        if found.is_some() {
+            break;
+        }
     }
-    None
-}
-
-/// Verifies REQ-212: the CPU write that disables the OS ROM is in machine cycle c, and an
-/// ANTIC DMA read of `$E000` in cycle c+1 returns `$AA` (criterion 3). The display list at
-/// `$E000` makes ANTIC read that page once per mode line. A bounded phase search finds the
-/// alignment of the write with a display-list read. The pointer proves the address, the
-/// byte proves the source, and the reads before the write show the OS byte `$20` first.
-#[test]
-fn bank_switch_next_dma_access() {
-    let found = (0..SEARCH_STEPS)
-        .find_map(|sled| dma_switch_step(sled, SEARCH_WINDOW))
-        .expect("a display-list read follows the write inside the search");
+    // The one write and what proves the state around it.
+    assert_eq!(writes, 1, "exactly one write of $FE to $D301");
+    let write = write_cycle.expect("the write happened");
+    let (read_cycle, read_value) = os_read.expect("the program read $E000");
     assert_eq!(
-        found.dma_cycle,
-        found.write_cycle + 1,
-        "the read is in the next cycle"
+        read_value, 0x20,
+        "the OS byte: the OS ROM is on before the write"
     );
-    assert_eq!(found.dlist, 0xE000, "the pointer at the read: $E000");
-    assert_eq!(found.dma_data, 0xAA, "the read gives the RAM byte");
-    assert!(found.rom_reads > 0, "display-list reads before the write");
-    assert!(found.rom_bytes, "every earlier read gave the OS byte $20");
+    assert!(read_cycle < write, "the read of $E000 is before the write");
+    // The DMA read of the very next cycle: address and value.
+    let (dma_cycle, dlist, dma_data) = found.expect("a display-list read follows the one write");
+    assert_eq!(dma_cycle, write + 1, "the read is in the next cycle");
+    assert_eq!(dlist, 0xE000, "the pointer at the read: $E000");
+    assert_eq!(dma_data, 0xAA, "the read gives the RAM byte");
+    // The reads of the display list before the write came from the OS ROM.
+    assert!(rom_reads > 0, "display-list reads before the write");
+    assert!(rom_bytes, "every earlier read gave the OS byte $20");
 }
 
 /// Verifies REQ-213: with `PORTB` pins = `$FF`, an ANTIC DMA read of `$E000` gives OS image
