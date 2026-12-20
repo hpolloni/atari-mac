@@ -181,7 +181,8 @@ The draft names `cold_reset`, `reset_key` and `step` change to `power_on`, `pres
 | `port_a_in` | `u8` | `$FF` (not reset) | External port A pins. |
 | `ca1`, `cb1`, `ca2_in`, `cb2_in` | `bool` | true (not reset) | External control line levels. |
 | `ca2_low`, `cb2_low` | `bool` | false | Output low because of a pulse mode. |
-| `cb2_rose` | `bool` | false | CB2 output went from `110` to `111` (REQ-231). |
+| `ca2_was_low`, `cb2_was_low` | `bool` | false | The port remembers a forced low (REQ-231). |
+| `cb2_rose` | `bool` | false | CB2 went high after a forced low (REQ-231). |
 | `ca2_pulse`, `cb2_pulse` | `u8` | 0 | Cycles left of a one-cycle pulse output (REQ-227). A write that changes the mode bits clears it (project decision). |
 | `float_high` | `u8` | `$00` | Port B bits 2-6 that still read 1. |
 | `float_timer` | `[u32; 8]` | 0 | Cycles left until each floating bit reads 0. |
@@ -313,10 +314,12 @@ end of cycle `c + 1` (REQ-227).
 
 ### Spurious interrupts (REQ-231)
 
-On a `PACTL` write: if the old bits 5-3 are `110` and the new bits are `010` or `011`, the
-PIA sets `irqa2`. On a `PBCTL` write: a change from `110` to `111` sets `cb2_rose`. A change
-to `110` clears it. If `cb2_rose` is true and the new bits 5-3 are `0xx`, the PIA sets
-`irqb2` and clears `cb2_rose`.
+Each port remembers a forced low (`110`). Handshake (`100`) keeps this history.
+Pulse (`101`) clears it. A high (`111`) keeps the CA2 history. On CB2 a high after
+a low sets `cb2_rose`. A new low cancels that rise. On entry to input mode, set
+`irqa2` for a remembered CA2 low and positive edge selection, or `irqb2` for a
+remembered CB2 rise. Then clear that port's history. Reset clears both histories.
+The save state includes both histories (OI-045).
 
 ### TRIG3 (REQ-232)
 
@@ -405,7 +408,7 @@ count its accesses. "PORTB pins = `$xx`" in the requirements means that the test
 | REQ-228 | `pia.rs` unit tests `data_read_clears_status`, `ddr_read_keeps_status`, `disable_keeps_status`, `output_mode_clears_bit_6` |
 | REQ-229 | `pia.rs` unit tests `irq_from_ca1`, `irq_from_cb2`, `irq_released_after_read`, `no_irq_when_disabled`; `machine.rs` unit test `irq_line_is_pia_or_pokey`; `machine.rs` unit test `irq_line_with_pokey` |
 | REQ-230 | `pia.rs` unit tests `reset_clears_all_registers`, `reset_selects_ddr`, `reset_clears_output_registers`, `reset_no_irq` |
-| REQ-231 | `pia.rs` unit tests `spurious_ca2_positive_edge_mode`, `spurious_ca2_with_irq`, `spurious_cb2_after_rise`, `no_spurious_cb2_without_low` |
+| REQ-231 | `pia.rs` unit tests `spurious_ca2_positive_edge_mode`, `spurious_ca2_with_irq`, `spurious_cb2_after_rise`, `no_spurious_cb2_without_low`, `spurious_mode_sequences` (5) |
 | REQ-232 | `machine.rs` unit tests `trig3_zero_without_cartridge`, `trig3_one_with_cartridge`, `trig3_follows_cartridge_bank_switch`, `trig3_ignores_basic`, `trig2_reads_one`, `trig3_after_power_on_and_reset`; `crates/harness/tests/media.rs` `trig3_follows_rd5` (1, 2, 4, 7), `trig3_follows_bank_switch` (3, 8, with REQ-608) |
 
 New tests in this plan, one line each:
@@ -438,8 +441,7 @@ The boot tests in `crates/harness/tests/boot.rs` need the ROM files from
 
 ## Open issues
 
-1. The HRM does not say if the 65XE has data bus pull-ups. This design returns `$FF` for
-   unmapped reads (REQ-214). A floating bus model can come later, if software needs it.
+1. Resolved by OI-011: model an XE with pull-ups. Unmapped reads give `$FF` (REQ-214).
 2. The machine does not model the floating bus during refresh cycles and during WSYNC
    (HRM 2.3). The value of ANTIC DMA reads in `$D000-$D7FF` is an ANTIC decision.
 3. The draft `Machine::reset_key` does not reset ANTIC. HRM 2.4 requires the ANTIC reset.
@@ -451,8 +453,7 @@ The boot tests in `crates/harness/tests/boot.rs` need the ROM files from
 6. For PAL, the HRM master clock of 14.18757 MHz / 8 gives 1,773,446.25 Hz, but the HRM
    states 1.773447 MHz. This design keeps the stated value (REQ-200). The draft value
    agrees with it.
-7. The PLP+SEI case of the CPU (see [cpu.md](cpu.md), "Open issues") can change the IRQ
-   timing of PIA interrupt handlers, but no change to the PIA is expected.
+7. OI-007 confirms the CPU poll rule for `PLP`+`SEI`.
 8. Resolved by OI-005: each chip type derives `Debug`, `Clone` and `PartialEq`, so a test
    can copy a chip and compare it. REQ-232 needs `GRACTL` bit 2 to turn the trigger latch
    off, which the GTIA design gives (REQ-436).

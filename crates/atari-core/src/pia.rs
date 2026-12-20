@@ -96,12 +96,16 @@ pub struct Pia {
     ca2_low: bool,
     /// CB2 is low because of a pulse mode (`100` or `101`).
     cb2_low: bool,
+    /// Port A remembers a forced CA2 low (REQ-231, OI-045).
+    ca2_was_low: bool,
+    /// Port B remembers a forced CB2 low (REQ-231, OI-045).
+    cb2_was_low: bool,
+    /// CB2 went high after a forced low (REQ-231).
+    cb2_rose: bool,
     /// `tick` calls until the CA2 one-cycle pulse ends (0 = no pulse).
     ca2_pulse: u8,
     /// `tick` calls until the CB2 one-cycle pulse ends (0 = no pulse).
     cb2_pulse: u8,
-    /// The CB2 output went from `110` to `111` (REQ-231).
-    cb2_rose: bool,
     /// Port B bits 2-6 that still read 1 as floating inputs (REQ-223).
     float_high: u8,
     /// Cycles until each floating bit reads 0. Index = bit number.
@@ -126,9 +130,11 @@ impl_state!(Pia {
     cb2_in,
     ca2_low,
     cb2_low,
+    ca2_was_low,
+    cb2_was_low,
+    cb2_rose,
     ca2_pulse,
     cb2_pulse,
-    cb2_rose,
     float_high,
     float_timer,
 });
@@ -161,9 +167,11 @@ impl Pia {
             cb2_in: true,
             ca2_low: false,
             cb2_low: false,
+            ca2_was_low: false,
+            cb2_was_low: false,
+            cb2_rose: false,
             ca2_pulse: 0,
             cb2_pulse: 0,
-            cb2_rose: false,
             float_high: 0,
             float_timer: [0; 8],
         }
@@ -430,9 +438,19 @@ impl Pia {
         if self.pactl & CTL_C2_OUTPUT != 0 {
             self.irqa2 = false;
         }
-        // CA2 from output low to a positive edge input mode (`010` or `011`).
-        if old_mode == MODE_LOW && new_mode & !CTL_C2_ENABLE == CTL_C2_POSITIVE {
-            self.irqa2 = true;
+        // The history of the forced low (REQ-231, OI-045): `110` sets it, `100` and `111`
+        // keep it, `101` clears it, and an input mode ends it after the spurious check.
+        match new_mode {
+            MODE_LOW => self.ca2_was_low = true,
+            MODE_HANDSHAKE | MODE_HIGH => {}
+            MODE_PULSE => self.ca2_was_low = false,
+            _ => {
+                // Entry to a positive edge input mode after a remembered low.
+                if self.ca2_was_low && new_mode & CTL_C2_POSITIVE != 0 {
+                    self.irqa2 = true;
+                }
+                self.ca2_was_low = false;
+            }
         }
         if old_mode != new_mode {
             self.ca2_low = false;
@@ -448,14 +466,29 @@ impl Pia {
         if self.pbctl & CTL_C2_OUTPUT != 0 {
             self.irqb2 = false;
         }
-        if old_mode == MODE_LOW && new_mode == MODE_HIGH {
-            self.cb2_rose = true;
-        } else if new_mode == MODE_LOW {
-            self.cb2_rose = false;
-        } else if self.cb2_rose && new_mode & CTL_C2_OUTPUT == 0 {
-            // CB2 from output high, after a low-to-high change, to an input mode.
-            self.irqb2 = true;
-            self.cb2_rose = false;
+        // The history of the forced low (REQ-231, OI-045): `110` sets it and cancels the
+        // rise, `100` keeps it, `101` clears it, and a high after a low sets the rise.
+        // An input mode consumes the rise and ends the history.
+        match new_mode {
+            MODE_LOW => {
+                self.cb2_was_low = true;
+                self.cb2_rose = false;
+            }
+            MODE_HANDSHAKE => {}
+            MODE_PULSE => self.cb2_was_low = false,
+            MODE_HIGH => {
+                if self.cb2_was_low {
+                    self.cb2_rose = true;
+                }
+                self.cb2_was_low = false;
+            }
+            _ => {
+                if self.cb2_rose {
+                    self.irqb2 = true;
+                }
+                self.cb2_rose = false;
+                self.cb2_was_low = false;
+            }
         }
         if old_mode != new_mode {
             self.cb2_low = false;
@@ -1158,5 +1191,58 @@ mod tests {
         pia.write(PBCTL, 0x3C);
         pia.write(PBCTL, 0x00);
         assert_eq!(pia.peek(PBCTL), 0x00, "bit 6 stays 0");
+    }
+
+    /// Verifies REQ-231: the ACID800 sequences of criterion 5 (each row starts after a
+    /// reset). The test gives the control register and the IRQ level after the last write.
+    #[test]
+    fn spurious_mode_sequences() {
+        /// Each row: the control register, the writes in order, the read value, the IRQ.
+        const ROWS: [(u8, &[u8], u8, bool); 10] = [
+            (PACTL, &[0x3C, 0x34, 0x3C, 0x14], 0x54, false),
+            (PACTL, &[0x3C, 0x34, 0x3C, 0x1C], 0x5C, true),
+            (PACTL, &[0x34, 0x34, 0x24, 0x14], 0x54, false),
+            (PACTL, &[0x34, 0x34, 0x2C, 0x14], 0x14, false),
+            (PACTL, &[0x34, 0x34, 0x34, 0x04], 0x04, false),
+            (PBCTL, &[0x34, 0x24, 0x3C, 0x04], 0x44, false),
+            (PBCTL, &[0x34, 0x28, 0x3C, 0x04], 0x04, false),
+            (PBCTL, &[0x34, 0x04, 0x3C, 0x04], 0x04, false),
+            (PBCTL, &[0x34, 0x3C, 0x34, 0x04], 0x04, false),
+            (PBCTL, &[0x34, 0x3C, 0x3C, 0x0C], 0x4C, true),
+        ];
+        for (row, &(reg, writes, read, irq)) in ROWS.iter().enumerate() {
+            let mut pia = Pia::new();
+            pia.reset();
+            for &value in writes {
+                pia.write(reg, value);
+            }
+            let sequence = writes
+                .iter()
+                .map(|byte| format!("{byte:02X}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert_eq!(pia.peek(reg), read, "row {row}: {sequence}");
+            assert_eq!(pia.irq(), irq, "row {row}: {sequence}, IRQ");
+        }
+        // A reset clears both histories (REQ-231).
+        let mut ca2 = Pia::new();
+        ca2.write(PACTL, 0x34);
+        ca2.reset();
+        ca2.write(PACTL, 0x14);
+        assert_eq!(
+            ca2.peek(PACTL),
+            0x14,
+            "no remembered CA2 low after the reset"
+        );
+        let mut cb2 = Pia::new();
+        cb2.write(PBCTL, 0x34);
+        cb2.write(PBCTL, 0x3C);
+        cb2.reset();
+        cb2.write(PBCTL, 0x04);
+        assert_eq!(
+            cb2.peek(PBCTL),
+            0x04,
+            "no remembered CB2 rise after the reset"
+        );
     }
 }
