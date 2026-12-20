@@ -439,13 +439,14 @@ impl Pia {
             self.irqa2 = false;
         }
         // The history of the forced low (REQ-231, OI-045): `110` sets it, `100` and `111`
-        // keep it, `101` clears it, and an input mode ends it after the spurious check.
+        // keep it, and the pulse `101` and an input mode end it.
         match new_mode {
             MODE_LOW => self.ca2_was_low = true,
             MODE_HANDSHAKE | MODE_HIGH => {}
-            MODE_PULSE => self.ca2_was_low = false,
             _ => {
-                // Entry to a positive edge input mode after a remembered low.
+                // Entry to a positive edge input mode `010` or `011` after a remembered
+                // low sets the flag. The pulse `101` reaches this arm too, but it lacks
+                // the positive edge bit and only clears the history.
                 if self.ca2_was_low && new_mode & CTL_C2_POSITIVE != 0 {
                     self.irqa2 = true;
                 }
