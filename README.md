@@ -18,7 +18,7 @@ runs, and `pending` has only planned test stubs.
 | [SLICE-02](docs/plan/SLICE-02.md) | Graphics modes and player/missile graphics | done | 60 | 0 | 0 | 0 |
 | [SLICE-03](docs/plan/SLICE-03.md) | Sound | done | 18 | 0 | 0 | 0 |
 | [SLICE-04](docs/plan/SLICE-04.md) | Cartridges, executables and controllers | done | 23 | 0 | 0 | 0 |
-| [SLICE-05](docs/plan/SLICE-05.md) | Disk drive | in-progress | 43 | 0 | 0 | 0 |
+| [SLICE-05](docs/plan/SLICE-05.md) | Disk drive | done | 43 | 0 | 0 | 0 |
 | [SLICE-06](docs/plan/SLICE-06.md) | Exact timing and product qualities | in-progress | 25 | 0 | 0 | 4 |
 | [SLICE-07](docs/plan/SLICE-07.md) | Run a BASIC program from a file | done | 1 | 0 | 0 | 0 |
 | [SLICE-08](docs/plan/SLICE-08.md) | Cassette tape | done | 12 | 0 | 0 | 0 |
@@ -27,11 +27,12 @@ runs, and `pending` has only planned test stubs.
 | [SLICE-11](docs/plan/SLICE-11.md) | Monitor | planned | 0 | 3 | 0 | 0 |
 | [SLICE-12](docs/plan/SLICE-12.md) | Code quality gates | in-progress | 5 | 0 | 0 | 1 |
 
-All 300 requirements: 291 tested, 3 pending, 0 missing, 6 not a test requirement. Implemented: 242. Open items with the status `open`: 28.
+All 300 requirements: 291 tested, 3 pending, 0 missing, 6 not a test requirement. Implemented: 267. Open items with the status `open`: 24.
 
 <!-- END GENERATED: status -->
 
-Not implemented yet: sound, executable files, disk drives and save states.
+Use `--disk <file>` to boot an ATR image from D1:. Add `--no-fast-disk` to use the serial bus for SIOV requests.
+Disk writes stay in memory. The frontend does not save changes to the input file on exit.
 
 ## Scope
 

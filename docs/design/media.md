@@ -779,7 +779,7 @@ Loader memory: `$0700-$08FF`. `Xex::loader_conflict` reports a segment in this r
    - Sector size 128: `size % 128 == 0`, `n = size / 128`.
    - Sector size 256, normal layout: `size >= 384` and `(size - 384) % 256 == 0`, `n = 3 + (size - 384) / 256`.
    - Sector size 256, full boot sectors: `size % 256 == 0`, `n = size / 256`. The image keeps the
-     first 128 bytes of sectors 1-3. This rule is "to verify" (see REQ-625).
+     first 128 bytes of sectors 1-3 (ATR-FMT, HRM 10.3, REQ-625).
    - Else `AtrDataSize`.
 6. `n` from 1 to 65535, else `AtrSectorCount`.
 
@@ -789,6 +789,8 @@ multiple of 256.
 `to_atr` writes the header from `geometry` and `header_extra`, then the data. For an image with
 `full_boot_sectors`, it writes sectors 1-3 as 256 bytes, with the second half `$00`. A `format`
 clears `full_boot_sectors`.
+Export preserves header bytes 7-15 (REQ-637). If bytes 7-10 contain a CRC, it can be
+stale after a write or format. The frontend does not write the exported bytes to disk.
 
 ### Command frame reception (REQ-615, REQ-617)
 
@@ -1035,7 +1037,7 @@ The test helpers make these images. The requirements give the same definitions.
 | CAS file T | The 201-byte file of REQ-639: `FUJI`, `baud` 600, `data` (record R, gap 20000 ms), `baud` 300, `data` (`55 55 AA`, gap 1000 ms), `fsk ` (gap 100 ms), `FUJI`. | REQ-639, REQ-640, REQ-642 |
 | Tapes A and B | Tape A: one `data` chunk, gap 100 ms, 600 baud, `55 A5`. Tape B: one `fsk ` chunk, gap 0, lengths 10 and 20. | REQ-641, REQ-642 |
 | Boot test tape | The CAS image of REQ-643: two records of 132 bytes (gaps 20000 ms and 3000 ms) with the boot header `00 02 00 07 86 07`. | REQ-643, REQ-081 |
-| Boot image | SD or DD image. Sector 1 starts with the boot header `00 nn 00 07 00 07` (flags, boot sector count `nn`, load address `$0700`, init address `$0700`), then the test code at offset 6. To verify: the header layout. The HRM does not give it. | REQ-623, REQ-636 |
+| Boot image | SD or DD image. Sector 1 starts with the boot header `00 nn 00 07 00 07` (flags, boot sector count `nn`, load address `$0700`, init address `$0700`), then the test code at offset 6 (TRN OS-10, Diskette-Booted Software). | REQ-623, REQ-636 |
 
 ### Unit test method for the SIO bus
 
@@ -1117,7 +1119,7 @@ and 8 use the boot test tape and the key timing of REQ-643 with `AltirraOS`.
 | REQ-620 | `media.rs` `req620_data_checksum_nak` (1-3) |
 | REQ-621 | `media.rs` `req621_complete_delay` (1, 2), for NTSC and PAL (3) |
 | REQ-622 | `media.rs` `req622_byte_timing_ntsc`, `req622_byte_timing_pal` (1-4) |
-| REQ-623 | `crates/harness/tests/media.rs` `req623_fast_sio_read` (1, 2), `req623_fast_sio_put` (3), `req623_fast_sio_not_intercepted` (4-6), `req623_fast_sio_xl_os` (7), `req623_fast_sio_boot_faster` (8). The test code is in a boot image (see Test images). `media.rs` `req623_transact_status` (the status table of `SioBus::transact`, "SIOV shortcut") |
+| REQ-623 | `crates/harness/tests/media.rs` `req623_fast_sio_read` (1, 2), `req623_fast_sio_put` (3), `req623_fast_sio_not_intercepted` (4-6), `req623_fast_sio_boot_faster` (7). The test code is in a boot image (see Test images). `media.rs` `req623_transact_status` (the status table of `SioBus::transact`, "SIOV shortcut") |
 | REQ-624 | `media.rs` `req624_only_device_31` (1, 2) |
 | REQ-625 | `media.rs` `req625_atr_sd_ed_dd` (1-5), `req625_atr_extra_bytes` (6), `req625_atr_large` (7), `req625_atr_dd_boot_sectors` (the full boot sector rule of ATR loading) |
 | REQ-626 | `media.rs` `req626_atr_errors` (1-8), `req626_atr_error_order` (9) |
@@ -1129,7 +1131,7 @@ and 8 use the boot test tape and the key timing of REQ-643 with `AltirraOS`.
 | REQ-632 | `media.rs` `req632_format_sd` (3), `req632_format_ed` (1, 2, 5), `req632_format_dd` (4) |
 | REQ-633 | `media.rs` `req633_empty_drive` (1-7) |
 | REQ-634 | `media.rs` `req634_percom_blocks` (1-4) |
-| REQ-635 | `media.rs` `req635_write_percom` (1-6) |
+| REQ-635 | `media.rs` `req635_write_percom` (1-7) |
 | REQ-636 | `crates/harness/tests/media.rs` `req636_boot_sd_ntsc` (1), `req636_boot_sd_pal` (2), `req636_boot_fast_sio` (3), `req636_boot_dd` (4) |
 | REQ-637 | `media.rs` `req637_export_unchanged` (1, 2, 5), `req637_export_after_write` (3, 5), `req637_export_after_format` (4, 5) |
 | REQ-638 | `media.rs` `req638_seek_time` (1-4, 6), `req638_write_verify_time` (5) |
@@ -1140,10 +1142,7 @@ and 8 use the boot test tape and the key timing of REQ-643 with `AltirraOS`.
 | REQ-643 | `crates/harness/tests/media.rs` `req643_boot_tape_ntsc` (1, 3), `req643_boot_tape_pal` (2), `req643_bad_checksum_no_boot` (4), `req643_boot_tape_siov_shortcut` (5) |
 | REQ-644 | `crates/harness/tests/media.rs` `req644_reads_record` (1, 4), `req644_checksum_error` (2), `req644_short_record_and_end` (3), `req644_no_time_no_chip_change` (4, 5), `req644_other_requests_to_os` (6), `req644_boot_tape_faster` (7, NTSC and PAL), `req644_save_state_mid_boot` (8); `media.rs` `req644_next_record_and_seek` (`TapeDeck::next_record`, `TapeDeck::seek`); `crates/harness/tests/event_log.rs` `tape_shortcut_records` (the `tape` records and the tape marks after the shortcut) |
 
-`req623_fast_sio_xl_os` uses a user-supplied Atari XL/XE OS ROM (REQ-004), which the project
-cannot download. How this test runs without the ROM is open: see OI-040. REQ-623 criterion 7 and this
-document do not agree, and the REQ-027 gate permits only the ignore reason `planned: SLICE-NN`.
-The other REQ-623 tests must give the running test that a `done` package needs (REQ-027).
+The REQ-623 boot tests use AltirraOS (OI-040).
 
 The seek model of REQ-638 exists (SLICE-05 WP-2), so the REQ-638 tests run. The MaxFlash kinds exist (WP-7 of SLICE-01), so the REQ-608 tests run.
 
@@ -1163,8 +1162,7 @@ The seek model of REQ-638 exists (SLICE-05 WP-2), so the REQ-638 tests run. The 
 6. The values of `ACK_DELAY`, `DATA_ACK_DELAY`, `OP_BASE_US` and the format time are project
    decisions. Measurements of a real 1050 can replace them.
 7. To verify: CAR type numbers 41 and 42, and the power-on bank of the Atarimax 8Mbit types.
-8. To verify: the SIOV shortcut return state (Y, N flag, `DSTATS`) and the status codes for both OS
-   ROMs, and the bus ID formula `DDEVIC + DUNIT - 1`.
+8. REQ-623 uses the TRN SIO interface and checks the shortcut with AltirraOS (OI-036, OI-040).
 9. To verify: when a real 1050 clears status byte 0 bits 0-3, and whether it sets bit 2 for a
    write-protect error.
 10. Out of scope for now: drives D2: to D8:, high-speed SIO (US Doubler, XF551), sector-level
@@ -1179,9 +1177,7 @@ The seek model of REQ-638 exists (SLICE-05 WP-2), so the REQ-638 tests run. The 
     the bank (see open issue 3).
 13. To decide: no requirement covers the load of CAR types 41 and 42 (MaxFlash). REQ-605
     covers types 1 and 2 only, and REQ-608 covers only the bank switching.
-14. To decide: REQ-632 uses a kept Percom geometry for Format `$21` only if it is DD. REQ-635
-    says that the drive keeps the SD, ED or DD geometry for the next Format `$21`. The result
-    of an ED block is not agreed.
+14. Resolved by OI-033: an ED block cancels a DD selection. Format `$21` then gives SD.
 15. The cassette deck questions are decided: the chunk types (OI-048), tape writing (OI-049,
     a non-goal), the key presses of `start_tape` (OI-050), the load speed (OI-051, REQ-082)
     and the tape position at a cold reset (OI-052).
@@ -1192,14 +1188,7 @@ The seek model of REQ-638 exists (SLICE-05 WP-2), so the REQ-638 tests run. The 
     REQ-614 run with D1: on the SIO bus. The machine checks for the first D1: command at
     each frame end (the bus keeps the bytes of the last command frame), and at once on the
     SIOV shortcut path.
-18. REQ-623 criterion 5 fails with AltirraOS (SLICE-05 WP-2). The shortcut does not handle
-    `DDEVIC` = `$5F`, but the AltirraOS SIO routine sends the request with `DDEVIC` = `$5F`
-    and `DUNIT` = `$D3` on the bus as bus ID `$31`, also with the shortcut off. D1: answers
-    on the real serial path and fills the buffer. A request with `DDEVIC` = `$60` and `DUNIT`
-    = 1 does not reach D1:. See OI-046. `req623_fast_sio_not_intercepted` is ignored until
-    the criterion is decided; its criteria 4 and 6 pass.
-19. `req623_fast_sio_xl_os` reads the user-supplied ROM from `roms/atari-xl-os.rom` (not in
-    git). It follows criterion 7 (a message and no check when the file is missing) and stays
-    ignored until OI-040 is decided.
+18. Resolved by OI-046: `req623_fast_sio_not_intercepted` uses `$60` and `$D2` for criterion 5.
+19. Resolved by OI-040: the test plan excludes the original XL/XE OS ROM.
 20. Resolved (SLICE-05 WP-3): `--xex` is wired, and the REQ-012 tests
     `loads_cart_xex_and_disk` and `rejects_bad_cart_xex_and_disk` run.

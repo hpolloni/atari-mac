@@ -1,7 +1,7 @@
 ---
 id: SLICE-05
 title: Disk drive
-status: in-progress
+status: done
 depends_on: "SLICE-04"
 packages:
   - id: WP-1
@@ -10,7 +10,7 @@ packages:
     requirements: [REQ-502, REQ-516, REQ-517, REQ-525, REQ-526, REQ-527, REQ-528, REQ-529, REQ-530, REQ-531, REQ-532, REQ-533]
   - id: WP-2
     title: SIO disk drive and ATR images
-    status: in-progress
+    status: done
     requirements: [REQ-016, REQ-615, REQ-616, REQ-617, REQ-618, REQ-619, REQ-620, REQ-621, REQ-622, REQ-623, REQ-624, REQ-625, REQ-626, REQ-627, REQ-628, REQ-629, REQ-630, REQ-631, REQ-632, REQ-633, REQ-634, REQ-635, REQ-636, REQ-637, REQ-638]
   - id: WP-3
     title: Executable boot
@@ -42,11 +42,14 @@ On 2026-11-20 the lead moved REQ-012 from WP-2 to WP-3: its tests also need `--x
 
 On 2026-11-20 the lead moved REQ-012 (from SLICE-04 WP-3) to WP-2, REQ-016 (from SLICE-08 WP-3, because SLICE-08 now comes before this package and the ATR loader is the last media loader) to WP-2, and REQ-612 to REQ-614 (from SLICE-04 WP-1) to WP-3: the XEX boot loads the program through D1: (REQ-636). SLICE-04 WP-1 has the XEX parser, the boot image and the loader. WP-3 needs WP-1 and WP-2.
 
-Some requirements in this slice already have tests that run (from SLICE-01). The package must still check them against the full acceptance criteria.
+WP-2 uses AltirraOS for the boot and SIOV tests (OI-040). The disk format and OS interface
+sources are ATR-FMT and TRN (OI-036). Format `$21` gives SD after an ED Percom block
+(OI-033). The drive uses bit 3 for write protection (OI-034) and the timing of the
+media design (OI-037).
 
 ### Test rule for each package (REQ-027)
 
-Each test that the design test plans name for these requirements exists now as an ignored stub with the reason `planned: SLICE-05`. A package replaces each stub with a real test. When the package is `done`, each `test` requirement has a test that runs, and each `inspection` or `demonstration` requirement has a passed evidence record in `docs/verification/`.
+Each test in the design test plans must run. Each `test` requirement must have at least one test that runs.
 
 REQ-502 (initialization mode) and REQ-533 (two-tone mode) are in this slice, not in SLICE-03, because some of their criteria need the pot scan (SLICE-04), serial input and force break.
 

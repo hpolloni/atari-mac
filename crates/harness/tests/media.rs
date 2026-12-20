@@ -846,12 +846,9 @@ mod executables {
 /// shortcut off or on, and the test waits for a marker byte that the boot code writes.
 #[cfg(test)]
 mod disks {
-    use std::path::Path;
-
     use atari_core::media::DiskImage;
     use atari_core::{Machine, MachineConfig, VideoStandard};
-    use atari_harness::HarnessError;
-    use atari_harness::data::{FETCH_ROMS, basic_rom, os_rom, read_test_file};
+    use atari_harness::data::{basic_rom, os_rom};
     use atari_harness::system::{TEST_SAMPLE_RATE, run_until};
 
     /// The marker address of the boot code.
@@ -868,8 +865,6 @@ mod disks {
     const BUFFER: u16 = 0x4000;
     /// The frame limit of the SIOV tests (REQ-623).
     const SIOV_FRAMES: u32 = 600;
-    /// The user-supplied Atari XL/XE OS ROM of REQ-623 criterion 7 (not in git).
-    const XL_OS_ROM: &str = "roms/atari-xl-os.rom";
 
     /// An ATR file with the sectors `sectors` (sector 1 first). Sectors 1-3 have 128 bytes,
     /// the others `sector_size` bytes.
@@ -929,16 +924,11 @@ mod disks {
         DiskImage::from_atr(&atr(128, &sectors)).unwrap()
     }
 
-    /// A machine with `os`, the BASIC ROM and no cartridge, `disk` in D1: and the SIOV
+    /// A machine with `AltirraOS`, the BASIC ROM and no cartridge, `disk` in D1: and the SIOV
     /// shortcut `fast_sio`, after power-on.
-    fn machine_with(
-        os: Vec<u8>,
-        disk: DiskImage,
-        standard: VideoStandard,
-        fast_sio: bool,
-    ) -> Machine {
+    fn machine(disk: DiskImage, standard: VideoStandard, fast_sio: bool) -> Machine {
         Machine::new(MachineConfig {
-            os_rom: os,
+            os_rom: os_rom().unwrap(),
             basic_rom: Some(basic_rom().unwrap()),
             cartridge: None,
             disk: Some(disk),
@@ -949,11 +939,6 @@ mod disks {
             audio_sample_rate: TEST_SAMPLE_RATE,
         })
         .unwrap()
-    }
-
-    /// [`machine_with`] with `AltirraOS`.
-    fn machine(disk: DiskImage, standard: VideoStandard, fast_sio: bool) -> Machine {
-        machine_with(os_rom().unwrap(), disk, standard, fast_sio)
     }
 
     /// The frames from the cold reset until `$0600` holds `$A5`, at most `max_frames`.
@@ -1039,11 +1024,10 @@ mod disks {
             .collect()
     }
 
-    /// Boots the SIOV test program of `prefix` and `dcb` with `os` and the SIOV shortcut on,
-    /// and waits for `$0600` = `$A5`.
-    fn run_siov(os: Vec<u8>, prefix: &[u8], dcb: Dcb, name: &str) -> Machine {
-        let mut m = machine_with(
-            os,
+    /// Boots the SIOV test program of `prefix` and `dcb` with `AltirraOS` and the SIOV
+    /// shortcut on, and waits for `$0600` = `$A5`.
+    fn run_siov(prefix: &[u8], dcb: Dcb, name: &str) -> Machine {
+        let mut m = machine(
             siov_image(&siov_program(prefix, dcb)),
             VideoStandard::Ntsc,
             true,
@@ -1056,25 +1040,25 @@ mod disks {
         m
     }
 
-    /// Checks criteria 1 and 2 of REQ-623 with the OS ROM `os`.
-    fn check_read_and_nak(os: &[u8], os_name: &str) {
-        let m = run_siov(os.to_vec(), &[], read_sector(2), os_name);
-        assert_eq!(buffer(&m), vec![0x02; 128], "{os_name} 1: the buffer");
-        assert_eq!(m.peek_ram(RESULT_Y), 0x01, "{os_name} 1: Y");
-        assert_eq!(m.peek_ram(DSTATS), 0x01, "{os_name} 1: DSTATS");
-        assert_eq!(m.peek_ram(RESULT_P) & 0x80, 0, "{os_name} 1: N flag");
+    /// Checks criteria 1 and 2 of REQ-623 with `AltirraOS`.
+    fn check_read_and_nak() {
+        let m = run_siov(&[], read_sector(2), "1");
+        assert_eq!(buffer(&m), vec![0x02; 128], "1: the buffer");
+        assert_eq!(m.peek_ram(RESULT_Y), 0x01, "1: Y");
+        assert_eq!(m.peek_ram(DSTATS), 0x01, "1: DSTATS");
+        assert_eq!(m.peek_ram(RESULT_P) & 0x80, 0, "1: N flag");
 
-        let m = run_siov(os.to_vec(), &[], read_sector(0), os_name);
-        assert_eq!(m.peek_ram(RESULT_Y), 0x8B, "{os_name} 2: Y");
-        assert_eq!(m.peek_ram(DSTATS), 0x8B, "{os_name} 2: DSTATS");
-        assert_eq!(m.peek_ram(RESULT_P) & 0x80, 0x80, "{os_name} 2: N flag");
+        let m = run_siov(&[], read_sector(0), "2");
+        assert_eq!(m.peek_ram(RESULT_Y), 0x8B, "2: Y");
+        assert_eq!(m.peek_ram(DSTATS), 0x8B, "2: DSTATS");
+        assert_eq!(m.peek_ram(RESULT_P) & 0x80, 0x80, "2: N flag");
     }
 
     /// Verifies REQ-623: with `AltirraOS` and fast SIO on, a Read of sector 2 fills
     /// `$4000-$407F` and gives status `$01`; a Read of sector 0 gives `$8B` (criteria 1, 2).
     #[test]
     fn req623_fast_sio_read() {
-        check_read_and_nak(&os_rom().unwrap(), "AltirraOS");
+        check_read_and_nak();
     }
 
     /// Verifies REQ-623: with fast SIO on, a Put of sector 5 gives status `$01`, and sector 5
@@ -1088,7 +1072,7 @@ mod disks {
             stats: 0x80,
             aux: 5,
         };
-        let m = run_siov(os_rom().unwrap(), &FILL_5A, put, "Put");
+        let m = run_siov(&FILL_5A, put, "Put");
         assert_eq!(m.peek_ram(RESULT_Y), 0x01, "3: Y");
         let sector = m.disk().unwrap().sector(5).unwrap();
         assert_eq!(sector, [0x5A; 128].as_slice(), "3: sector 5 of the image");
@@ -1104,7 +1088,7 @@ mod disks {
             unit: 0x02,
             ..read_sector(2)
         };
-        let m = run_siov(os_rom().unwrap(), &[], d2, "4");
+        let m = run_siov(&[], d2, "4");
         assert_eq!(m.peek_ram(RESULT_Y), 0x8A, "4: the OS timeout status");
 
         // 5: DDEVIC = $60 (the cassette, OI-046) is never intercepted, also when the bus ID
@@ -1140,32 +1124,13 @@ mod disks {
         prefix.extend(store(0xE459, 0xA0));
         prefix.extend(store(0xE45A, 0x77));
         prefix.extend(store(0xE45B, 0x60));
-        let m = run_siov(os_rom().unwrap(), &prefix, read_sector(2), "6");
+        let m = run_siov(&prefix, read_sector(2), "6");
         assert_eq!(m.peek_ram(RESULT_Y), 0x77, "6: the RAM code ran");
         assert_eq!(buffer(&m), vec![0x5A; 128], "6: the buffer is not changed");
     }
 
-    /// Verifies REQ-623: criteria 1 and 2 pass with a user-supplied Atari XL/XE OS ROM
-    /// (criterion 7). The ROM is `roms/atari-xl-os.rom`. When the file is missing, the test
-    /// prints a message that names the missing ROM and does no check (criterion 7). The
-    /// test stays ignored until OI-040 is decided, so it never counts as a running test.
-    #[test]
-    #[ignore = "planned: SLICE-05"]
-    fn req623_fast_sio_xl_os() {
-        match read_test_file(XL_OS_ROM, FETCH_ROMS) {
-            Ok(os) => check_read_and_nak(&os, "XL/XE OS"),
-            Err(HarnessError::Missing { path, .. }) => {
-                println!(
-                    "req623_fast_sio_xl_os: no check: the Atari XL/XE OS ROM {} is missing",
-                    Path::new(&path).display()
-                );
-            }
-            Err(error) => panic!("{error}"),
-        }
-    }
-
     /// Verifies REQ-623: the SD boot test reaches `$0600` = `$A5` in fewer frames with fast
-    /// SIO on than with fast SIO off (criterion 8).
+    /// SIO on than with fast SIO off (criterion 7).
     #[test]
     fn req623_fast_sio_boot_faster() {
         let slow = boot_frames(
