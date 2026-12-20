@@ -66,7 +66,7 @@ the frontend and the test harness.
 
 ## Work packages
 
-Each teammate works in its own git worktree (see `CLAUDE.md`). Each package must pass
+Each teammate works in its own git worktree (see [AGENTS.md](../../AGENTS.md)). Each package must pass
 `make pre-commit` before it is merged.
 
 | Package | Status | Owner | Contents | Checked by |

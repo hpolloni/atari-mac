@@ -182,8 +182,10 @@ finds new security advisories.
 
 ## How the work is done
 
-Large tasks are split into independent parts. Each part is done in its own git worktree, then
-merged and checked again. [CLAUDE.md](CLAUDE.md) gives the rules. In a new worktree,
+Start with [AGENTS.md](AGENTS.md). If your coding agent does not load this file automatically,
+ask it to read the file before it starts. One agent can complete packages in dependency order.
+Parallel agents use separate Git worktrees. The lead merges the changes and checks them again.
+In a new worktree,
 `make worktree-setup` fast-forwards the branch to `main`, copies the ROMs and links `test-data/`
 from the main checkout.
 
