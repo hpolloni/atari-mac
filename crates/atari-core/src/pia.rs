@@ -467,15 +467,18 @@ impl Pia {
             self.irqb2 = false;
         }
         // The history of the forced low (REQ-231, OI-045): `110` sets it and cancels the
-        // rise, `100` keeps it, `101` clears it, and a high after a low sets the rise.
-        // An input mode consumes the rise and ends the history.
+        // rise, `100` keeps it, `101` clears the whole history, and a high after a low
+        // sets the rise. An input mode consumes the rise and ends the history.
         match new_mode {
             MODE_LOW => {
                 self.cb2_was_low = true;
                 self.cb2_rose = false;
             }
             MODE_HANDSHAKE => {}
-            MODE_PULSE => self.cb2_was_low = false,
+            MODE_PULSE => {
+                self.cb2_was_low = false;
+                self.cb2_rose = false;
+            }
             MODE_HIGH => {
                 if self.cb2_was_low {
                     self.cb2_rose = true;
@@ -526,6 +529,20 @@ mod tests {
         for _ in 0..n {
             pia.tick();
         }
+    }
+
+    /// Saves the port and loads the bytes into a new port. The reader must consume all
+    /// bytes.
+    fn round_trip(pia: &Pia) -> Pia {
+        use crate::state::{Reader, State as _, Writer};
+        let mut w = Writer::default();
+        pia.save(&mut w);
+        let bytes = w.into_bytes();
+        let mut r = Reader::new(&bytes);
+        let mut loaded = Pia::new();
+        loaded.load(&mut r).unwrap();
+        assert!(r.is_empty(), "the round trip consumed all bytes");
+        loaded
     }
 
     /// Verifies REQ-218: the PIA decodes only the low two address bits (criteria 1 and 3).
@@ -1193,12 +1210,18 @@ mod tests {
         assert_eq!(pia.peek(PBCTL), 0x00, "bit 6 stays 0");
     }
 
-    /// Verifies REQ-231: the ACID800 sequences of criterion 5 (each row starts after a
-    /// reset). The test gives the control register and the IRQ level after the last write.
+    /// Verifies REQ-231: the sequences of criterion 5 (each row starts after a reset).
+    /// Each row gives the control register and the IRQ level after the last write. Ten
+    /// rows are the ACID800 vectors. The row `34 3C 2C 04` is a design consequence: a
+    /// pulse clears the transition history, including a pending CB2 rise. Before the last
+    /// write, the test saves the port and loads it into a second chip. The pending
+    /// condition survives the round trip, and the loaded chip finishes the sequence like
+    /// an uninterrupted chip. After the last write, the pending status also survives the
+    /// round trip.
     #[test]
     fn spurious_mode_sequences() {
         /// Each row: the control register, the writes in order, the read value, the IRQ.
-        const ROWS: [(u8, &[u8], u8, bool); 10] = [
+        const ROWS: [(u8, &[u8], u8, bool); 11] = [
             (PACTL, &[0x3C, 0x34, 0x3C, 0x14], 0x54, false),
             (PACTL, &[0x3C, 0x34, 0x3C, 0x1C], 0x5C, true),
             (PACTL, &[0x34, 0x34, 0x24, 0x14], 0x54, false),
@@ -1206,6 +1229,7 @@ mod tests {
             (PACTL, &[0x34, 0x34, 0x34, 0x04], 0x04, false),
             (PBCTL, &[0x34, 0x24, 0x3C, 0x04], 0x44, false),
             (PBCTL, &[0x34, 0x28, 0x3C, 0x04], 0x04, false),
+            (PBCTL, &[0x34, 0x3C, 0x2C, 0x04], 0x04, false),
             (PBCTL, &[0x34, 0x04, 0x3C, 0x04], 0x04, false),
             (PBCTL, &[0x34, 0x3C, 0x34, 0x04], 0x04, false),
             (PBCTL, &[0x34, 0x3C, 0x3C, 0x0C], 0x4C, true),
@@ -1213,9 +1237,20 @@ mod tests {
         for (row, &(reg, writes, read, irq)) in ROWS.iter().enumerate() {
             let mut pia = Pia::new();
             pia.reset();
-            for &value in writes {
+            let last = writes.len() - 1;
+            for &value in &writes[..last] {
                 pia.write(reg, value);
             }
+            // The pending condition survives the round trip (OI-045): the loaded chip
+            // equals the saved chip, so it behaves like an uninterrupted chip.
+            let mut resumed = round_trip(&pia);
+            assert_eq!(resumed, pia, "row {row}: the round trip keeps the state");
+            pia.write(reg, writes[last]);
+            resumed.write(reg, writes[last]);
+            assert_eq!(
+                resumed, pia,
+                "row {row}: the loaded chip follows the last write"
+            );
             let sequence = writes
                 .iter()
                 .map(|byte| format!("{byte:02X}"))
@@ -1223,6 +1258,12 @@ mod tests {
                 .join(" ");
             assert_eq!(pia.peek(reg), read, "row {row}: {sequence}");
             assert_eq!(pia.irq(), irq, "row {row}: {sequence}, IRQ");
+            // The status that the last write leaves pending also survives the round trip.
+            assert_eq!(
+                round_trip(&pia),
+                pia,
+                "row {row}: the pending status survives"
+            );
         }
         // A reset clears both histories (REQ-231).
         let mut ca2 = Pia::new();
