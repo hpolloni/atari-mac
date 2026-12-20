@@ -6,11 +6,11 @@ depends_on: "SLICE-01"
 packages:
   - id: WP-1
     title: CPU interrupt timing and undocumented opcodes
-    status: planned
+    status: done
     requirements: [REQ-109, REQ-111, REQ-112, REQ-118, REQ-119, REQ-120, REQ-121, REQ-122, REQ-123, REQ-128]
   - id: WP-2
     title: System, PIA and keyboard timing
-    status: planned
+    status: in-progress
     requirements: [REQ-200, REQ-212, REQ-214, REQ-215, REQ-223, REQ-225, REQ-226, REQ-228, REQ-231, REQ-520, REQ-521]
   - id: WP-3
     title: Product qualities and save states

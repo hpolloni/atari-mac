@@ -27,7 +27,7 @@ runs, and `pending` has only planned test stubs.
 | [SLICE-11](docs/plan/SLICE-11.md) | Monitor | planned | 0 | 3 | 0 | 0 |
 | [SLICE-12](docs/plan/SLICE-12.md) | Code quality gates | in-progress | 5 | 0 | 0 | 1 |
 
-All 300 requirements: 291 tested, 3 pending, 0 missing, 6 not a test requirement. Implemented: 267. Open items with the status `open`: 20.
+All 300 requirements: 291 tested, 3 pending, 0 missing, 6 not a test requirement. Implemented: 277. Open items with the status `open`: 20.
 
 <!-- END GENERATED: status -->
 
