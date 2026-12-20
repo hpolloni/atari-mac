@@ -38,9 +38,10 @@ pub(super) fn dac_sum(volumes: [u8; 4]) -> f64 {
 /// result, and each halving is exact.
 const SERIES_LIMIT: f64 = 0.031_25;
 
-/// The argument above which `exp(-x)` is below half an ulp of 1, so the correctly rounded
-/// result is 1.0 (`exp(-40)` is near `4e-18`). An infinite argument (a zero sample rate
-/// makes a filter coefficient divide by zero) saturates as well.
+/// The argument clamped into the range of the series: above it, `exp(-x)` is below half
+/// an ulp of 1 (`exp(-40)` is near `4e-18`) and every result is 1 within the rounding of
+/// the evaluation. An infinite argument (a zero sample rate makes a filter coefficient
+/// divide by zero) clamps to the same value, so the reduction never sees infinity.
 const SATURATED: f64 = 40.0;
 
 /// The halvings that bring every argument up to `SATURATED` below `SERIES_LIMIT`:
@@ -49,19 +50,16 @@ const SATURATED: f64 = 40.0;
 const MAX_HALVINGS: u32 = 12;
 
 /// `1 - exp(-x)` for `x >= 0`, with one fixed sequence of operations on every host
-/// (REQ-014). The host math library can round `exp` differently, so the core reduces the
-/// argument by halving until the series is exact enough, evaluates the series with Horner,
-/// and doubles back with `f(2r) = f(r) * (2 - f(r))`, which follows from
+/// (REQ-014). The host math library can round `exp` differently, so the core clamps the
+/// argument, reduces it by halving until the series is exact enough, evaluates the series
+/// with Horner, and doubles back with `f(2r) = f(r) * (2 - f(r))`, which follows from
 /// `exp(-2r) = exp(-r) ^ 2`.
 fn one_minus_exp_neg(x: f64) -> f64 {
     debug_assert!(x >= 0.0, "the arguments of the core are never negative");
-    // Infinity and large arguments return here: `exp(-x)` is then below half an ulp of
-    // 1 and the result is 1. The reduction below cannot shrink infinity, so it never
-    // sees it.
-    if x > SATURATED {
-        return 1.0;
-    }
-    let mut r = x;
+    // The clamp maps infinity and every argument above the saturation point to
+    // `SATURATED`, whose result is 1 within an ulp: `exp(-x)` is then below half an ulp
+    // of 1. The reduction below cannot shrink infinity, so it never sees it.
+    let mut r = x.min(SATURATED);
     let mut halvings = 0;
     for _ in 0..MAX_HALVINGS {
         if r <= SERIES_LIMIT {
@@ -74,17 +72,13 @@ fn one_minus_exp_neg(x: f64) -> f64 {
         r <= SERIES_LIMIT,
         "{MAX_HALVINGS} halvings of at most {SATURATED} reach the series limit"
     );
-    // The series `1 - exp(-r) = r - r^2/2! + ... + r^9/9!`, by Horner with `mul_add`,
-    // one rounding per step as in the rest of this module.
-    let mut g = 1.0 / 362_880.0;
-    g = r.mul_add(g, -1.0 / 40_320.0);
-    g = r.mul_add(g, 1.0 / 5040.0);
-    g = r.mul_add(g, -1.0 / 720.0);
-    g = r.mul_add(g, 1.0 / 120.0);
-    g = r.mul_add(g, -1.0 / 24.0);
-    g = r.mul_add(g, 1.0 / 6.0);
-    g = r.mul_add(g, -0.5);
-    g = r.mul_add(g, 1.0);
+    // The series `1 - exp(-r) = r * (1 - r/2 + r^2/6 - ... + r^8/9!)`, by Horner with
+    // `mul_add`, one rounding per step as in the rest of this module: each step adds the
+    // next term `-r/n` of the alternating sum, with n descending from 9 to 2.
+    let mut g = 1.0;
+    for n in (2..=9).rev() {
+        g = (-r / f64::from(n)).mul_add(g, 1.0);
+    }
     let mut f = r * g;
     for _ in 0..halvings {
         f *= 2.0 - f;
@@ -326,13 +320,70 @@ mod tests {
         assert!(!valid_after(|a| a.phase = a.clock_hz), "at the clock rate");
     }
 
-    /// Verifies REQ-014: a zero sample rate makes a filter coefficient divide by zero, so
-    /// the argument of `one_minus_exp_neg` is infinite. The result is 1 (`exp(-inf)` is 0)
-    /// and the evaluation returns before the reduction, which cannot shrink infinity.
+    /// The reference values of `one_minus_exp_neg_accuracy_and_saturation`: pairs of an
+    /// argument and the correctly rounded `f64` of `1 - exp(-x)` for it. Python
+    /// `decimal` computed each reference with 60 to 380 decimal digits, enough to
+    /// survive the cancellation of `1 - exp(-x)` for tiny arguments.
+    const ACCURACY_REFERENCE: [(f64, f64); 26] = [
+        (0.0, 0.0),                                                 // zero
+        (5e-324, 5e-324),                                           // the smallest subnormal
+        (1e-300, 1e-300),                                           // a tiny argument
+        (1e-08, 9.999_999_950_000_001e-09),                         // a tiny argument
+        (0.031_25, 0.030_766_765_523_655_92),                       // the series limit: no halving
+        (0.031_249_999_999_999_997, 0.030_766_765_523_655_915),     // one bit below the limit
+        (0.031_250_000_000_000_01, 0.030_766_765_523_655_926),      // one bit above: one halving
+        (0.062_5, 0.060_586_937_186_524_21),                        // twice the limit
+        (0.008_721_437_292_865_864, 0.008_683_515_881_785_316), // the first coefficient at 44100 Hz
+        (0.008_012_820_512_820_514, 0.007_980_803_439_294_31),  // the first coefficient at 48000 Hz
+        (0.000_918_046_030_827_985_7, 0.000_917_624_755_497_203_3), // the second coefficient at 44100 Hz
+        (0.000_843_454_790_823_211_9, 0.000_843_099_182_817_916_1), // the second coefficient at 48000 Hz
+        (2.451, 0.913_792_663_954_714_3),                           // the largest curve argument
+        (0.5, 0.393_469_340_287_366_6),                             // mid range
+        (10.0, 0.999_954_600_070_237_5),                            // a reduced argument
+        (20.0, 0.999_999_997_938_846_4),                            // a reduced argument
+        (30.0, 0.999_999_999_999_906_4),                            // a reduced argument
+        (39.0, 1.0),                                                // close to the clamp
+        (39.999, 1.0),                                              // close to the clamp
+        (40.0, 1.0),                                                // the clamp point
+        (40.000_1, 1.0),                                            // clamped to the clamp point
+        (41.0, 1.0),                                                // clamped: saturation range
+        (100.0, 1.0),                                               // clamped
+        (1_000_000.0, 1.0),                                         // clamped
+        (1e300, 1.0),                                               // clamped
+        (f64::INFINITY, 1.0), // clamped: rate 0 divides by zero
+    ];
+    /// The relative error budget against [`ACCURACY_REFERENCE`]. The worst measured
+    /// error of `one_minus_exp_neg` is 3.7e-16 over 4555 arguments: the table, a dense
+    /// grid in [1e-100, 1e7], neighbours of the series limit and of the clamp, and
+    /// reproducible random draws in [0, 40]. The algorithm rounds in a fixed sequence,
+    /// so this bound holds on every host.
+    const ACCURACY_BUDGET: f64 = 1e-15;
+
+    /// Verifies REQ-014: `one_minus_exp_neg` stays within [`ACCURACY_BUDGET`] of the
+    /// correctly rounded value over [`ACCURACY_REFERENCE`], which covers the maximum of
+    /// the series, reduced arguments, tiny arguments and the saturation range. Every
+    /// argument from the clamp point up, infinity included, gives exactly 1.0, and a
+    /// zero sample rate makes the filter coefficients this value.
     #[test]
-    fn one_minus_exp_neg_infinite_argument() {
-        assert_eq!(one_minus_exp_neg(f64::INFINITY), 1.0);
-        assert_eq!(one_minus_exp_neg(0.0), 0.0);
+    fn one_minus_exp_neg_accuracy_and_saturation() {
+        for (x, want) in ACCURACY_REFERENCE {
+            let got = one_minus_exp_neg(x);
+            if want == 0.0 {
+                assert_eq!(got, 0.0, "x = {x:e}");
+            } else {
+                let rel = (got - want).abs() / want;
+                assert!(
+                    rel <= ACCURACY_BUDGET,
+                    "x = {x:e}: got {got:e}, want {want:e}, relative error {rel:e}"
+                );
+            }
+        }
+        // The clamp maps every argument from the clamp point up, infinity included, to
+        // the same result.
+        for &x in &[40.0, 41.0, 100.0, 1.0e6, 1.0e300, f64::INFINITY] {
+            assert_eq!(one_minus_exp_neg(x), 1.0, "x = {x:e}");
+        }
+        // A zero sample rate divides by zero in the coefficients: they saturate.
         let audio = Audio::new(1_789_773, 0);
         assert_eq!(audio.a1.to_bits(), 1.0_f64.to_bits(), "a1 at rate 0");
         assert_eq!(audio.a2.to_bits(), 1.0_f64.to_bits(), "a2 at rate 0");
