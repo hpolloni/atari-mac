@@ -937,7 +937,7 @@ file error.
 | REQ-010 | `src/keymap.rs` unit test `joystick_keys` |
 | REQ-017 | `src/keymap.rs` unit test `control_keys` |
 | REQ-017 | `src/frontend.rs` unit test `pause_stops_frames` |
-| REQ-014 | `crates/harness/tests/boot.rs` `emulation_is_deterministic`; clippy `disallowed-methods` |
+| REQ-014 | `crates/harness/tests/boot.rs` `emulation_is_deterministic`; clippy `disallowed-methods`; `pokey.rs` `portable_audio_samples` (3, fixed reference bits at both rates and mixer settings); `audio.rs` `one_minus_exp_neg_infinite_argument` |
 | REQ-016 | `crates/harness/tests/robustness.rs` `random_files_do_not_panic`, `random_programs_do_not_panic` |
 | REQ-018 | `crates/harness/tests/boot.rs` `save_state_round_trip`; `crates/atari-core/src/state.rs` unit test `values_round_trip` |
 | REQ-042 | `crates/harness/tests/harness_self_test.rs` `coverage_job_needs_80_percent` (the CI workflow runs the coverage check); CI job `Coverage (cargo-llvm-cov)` |

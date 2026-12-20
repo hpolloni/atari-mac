@@ -528,6 +528,11 @@ Each tick, after the channel outputs:
    `a2 = 1 - exp(-1 / (0.0247 x sample_rate))`.
 7. The sample is `out`, clamped to -1.0..=1.0, pushed to `samples`.
 
+For REQ-014, use the same sequence of floating-point operations on every host to
+evaluate `1 - exp(-x)` for the filter coefficients and the nonlinear curve.
+The host math library can round `exp` differently. Reduce the argument by halving,
+evaluate the series for small `x`, then use `f(2x) = f(x) * (2 - f(x))`.
+
 The integer phase gives exactly `floor(C x sample_rate / clock_hz)` samples after C cycles
 (REQ-538). A script check of the box filter for a 224 kHz tone at 48000 Hz gave 0.018
 peak-to-peak. A check of the two stages for a step gave 30.8 % of the peak after 2.6 ms and

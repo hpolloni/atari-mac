@@ -33,6 +33,65 @@ pub(super) fn dac_sum(volumes: [u8; 4]) -> f64 {
     sum / DAC_DIVISOR
 }
 
+/// The largest argument that the series of `one_minus_exp_neg` evaluates directly
+/// (`2^-5`). The omitted series term below it is near `2.5e-22`, far under an ulp of the
+/// result, and each halving is exact.
+const SERIES_LIMIT: f64 = 0.031_25;
+
+/// The argument above which `exp(-x)` is below half an ulp of 1, so the correctly rounded
+/// result is 1.0 (`exp(-40)` is near `4e-18`). An infinite argument (a zero sample rate
+/// makes a filter coefficient divide by zero) saturates as well.
+const SATURATED: f64 = 40.0;
+
+/// The halvings that bring every argument up to `SATURATED` below `SERIES_LIMIT`:
+/// `SATURATED / 2^12` is near 0.0098. The reduction therefore runs a bounded number of
+/// steps and cannot loop.
+const MAX_HALVINGS: u32 = 12;
+
+/// `1 - exp(-x)` for `x >= 0`, with one fixed sequence of operations on every host
+/// (REQ-014). The host math library can round `exp` differently, so the core reduces the
+/// argument by halving until the series is exact enough, evaluates the series with Horner,
+/// and doubles back with `f(2r) = f(r) * (2 - f(r))`, which follows from
+/// `exp(-2r) = exp(-r) ^ 2`.
+fn one_minus_exp_neg(x: f64) -> f64 {
+    debug_assert!(x >= 0.0, "the arguments of the core are never negative");
+    // Infinity and large arguments return here: `exp(-x)` is then below half an ulp of
+    // 1 and the result is 1. The reduction below cannot shrink infinity, so it never
+    // sees it.
+    if x > SATURATED {
+        return 1.0;
+    }
+    let mut r = x;
+    let mut halvings = 0;
+    for _ in 0..MAX_HALVINGS {
+        if r <= SERIES_LIMIT {
+            break;
+        }
+        r /= 2.0;
+        halvings += 1;
+    }
+    debug_assert!(
+        r <= SERIES_LIMIT,
+        "{MAX_HALVINGS} halvings of at most {SATURATED} reach the series limit"
+    );
+    // The series `1 - exp(-r) = r - r^2/2! + ... + r^9/9!`, by Horner with `mul_add`,
+    // one rounding per step as in the rest of this module.
+    let mut g = 1.0 / 362_880.0;
+    g = r.mul_add(g, -1.0 / 40_320.0);
+    g = r.mul_add(g, 1.0 / 5040.0);
+    g = r.mul_add(g, -1.0 / 720.0);
+    g = r.mul_add(g, 1.0 / 120.0);
+    g = r.mul_add(g, -1.0 / 24.0);
+    g = r.mul_add(g, 1.0 / 6.0);
+    g = r.mul_add(g, -0.5);
+    g = r.mul_add(g, 1.0);
+    let mut f = r * g;
+    for _ in 0..halvings {
+        f *= 2.0 - f;
+    }
+    f
+}
+
 /// The saturation curve of HRM E.2 for the normalized DAC sum `x` (REQ-541).
 pub(super) fn curve(x: f64) -> f64 {
     /// The gain of the linear part.
@@ -44,7 +103,7 @@ pub(super) fn curve(x: f64) -> f64 {
     if x <= KNEE {
         GAIN * x
     } else {
-        GAIN * (KNEE + (1.0 - (-RATE * (x - KNEE)).exp()) / RATE)
+        GAIN * (KNEE + one_minus_exp_neg(RATE * (x - KNEE)) / RATE)
     }
 }
 
@@ -111,8 +170,8 @@ impl Audio {
             acc_spk: 0.0,
             hp1: 0.0,
             hp2: 0.0,
-            a1: 1.0 - (-1.0 / (TAU_STAGE1 * rate)).exp(),
-            a2: 1.0 - (-1.0 / (TAU_STAGE2 * rate)).exp(),
+            a1: one_minus_exp_neg(1.0 / (TAU_STAGE1 * rate)),
+            a2: one_minus_exp_neg(1.0 / (TAU_STAGE2 * rate)),
             samples: Vec::new(),
             level_key: NO_LEVEL,
             level: 0.0,
@@ -235,7 +294,7 @@ impl Eq for Audio {}
 
 #[cfg(test)]
 mod tests {
-    use super::{Audio, NO_LEVEL};
+    use super::{Audio, NO_LEVEL, one_minus_exp_neg};
 
     /// `loaded_is_valid` of a new output after `change`, against a new output as the state
     /// before the load.
@@ -265,6 +324,18 @@ mod tests {
             "below the clock rate"
         );
         assert!(!valid_after(|a| a.phase = a.clock_hz), "at the clock rate");
+    }
+
+    /// Verifies REQ-014: a zero sample rate makes a filter coefficient divide by zero, so
+    /// the argument of `one_minus_exp_neg` is infinite. The result is 1 (`exp(-inf)` is 0)
+    /// and the evaluation returns before the reduction, which cannot shrink infinity.
+    #[test]
+    fn one_minus_exp_neg_infinite_argument() {
+        assert_eq!(one_minus_exp_neg(f64::INFINITY), 1.0);
+        assert_eq!(one_minus_exp_neg(0.0), 0.0);
+        let audio = Audio::new(1_789_773, 0);
+        assert_eq!(audio.a1.to_bits(), 1.0_f64.to_bits(), "a1 at rate 0");
+        assert_eq!(audio.a2.to_bits(), 1.0_f64.to_bits(), "a2 at rate 0");
     }
 
     /// Verifies REQ-061: the level cache is empty or has four volumes of 0-15.
