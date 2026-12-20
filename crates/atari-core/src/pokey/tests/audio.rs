@@ -9,6 +9,7 @@ use super::{
     new_pokey, run, spacing,
 };
 use crate::pokey::Pokey;
+use crate::state::{FNV_START, fnv1a};
 use crate::timing::VideoStandard;
 
 /// `AUDC2`.
@@ -1206,4 +1207,93 @@ fn nonlinear_off_at_power_on() {
         bits(&default) != bits(&on),
         "the option changes the samples"
     );
+}
+// ----------------------------------------------------------------------------------------
+// Deterministic samples (REQ-014)
+// ----------------------------------------------------------------------------------------
+
+/// The six `AUDC1-4` patterns of `portable_audio_samples`. Bits 7-4 stay at `$10`, so a
+/// write changes only the volume bits 3-0 of a channel. Each comment gives the linear mix
+/// level (the sum of the volumes over `FULL_MIX`) and the normalized DAC sum of REQ-541
+/// against the knee of the curve at 0.14.
+const PORTABLE_PATTERNS: [[u8; 4]; 6] = [
+    // Level 15/60; DAC sum 2.06/8.24 = 0.25, above the knee.
+    [0x1F, 0x10, 0x10, 0x10],
+    // Level 6/60; DAC sum 0.82/8.24 = 0.0995, below the knee.
+    [0x16, 0x10, 0x10, 0x10],
+    // Level 14/60; DAC sum 1.94/8.24 = 0.2354, above the knee.
+    [0x1E, 0x10, 0x10, 0x10],
+    // Level 15/60 on channel 2; DAC sum 0.25, above the knee.
+    [0x10, 0x1F, 0x10, 0x10],
+    // Level 30/60; DAC sum 4.12/8.24 = 0.5, above the knee.
+    [0x1F, 0x1F, 0x10, 0x10],
+    // Level 22/60 on four channels; DAC sum 3.00/8.24 = 0.3641, above the knee.
+    [0x17, 0x16, 0x15, 0x14],
+];
+
+/// The fixed input of REQ-014 criterion 3 at the host rate `rate` with the mixer option
+/// `nonlinear`: power-on, then `SKCTL` = `$03`, `AUDCTL` = `$00`, the timers at `$00` with
+/// the first pattern, an `STIMER` write, 51 cycles, and then six segments of 1500 cycles,
+/// one write of the next pattern between two segments. The console speaker stays low.
+/// Returns all samples of the run.
+fn portable_samples(rate: u32, nonlinear: bool) -> Vec<f32> {
+    let mut p = Pokey::new(VideoStandard::Ntsc, rate);
+    p.set_nonlinear_audio(nonlinear);
+    p.tick();
+    p.write(SKCTL, 0x03);
+    p.write(AUDCTL, 0x00);
+    write_channels(&mut p, [0; 4], PORTABLE_PATTERNS[0]);
+    p.write(STIMER, 0x00);
+    run(&mut p, 51);
+    let mut samples = Vec::new();
+    for index in 0..PORTABLE_PATTERNS.len() {
+        run(&mut p, 1500);
+        p.drain_samples(&mut samples);
+        if let Some(next) = PORTABLE_PATTERNS.get(index + 1) {
+            for (reg, value) in [
+                (AUDC1, next[0]),
+                (AUDC2, next[1]),
+                (AUDC3, next[2]),
+                (AUDC4, next[3]),
+            ] {
+                p.write(reg, value);
+            }
+        }
+    }
+    samples
+}
+
+/// The four runs of `portable_audio_samples`: the host rate in Hz, the mixer option,
+/// the number of samples, and the FNV-1a 64 checksum of their `f32` bit patterns in
+/// little-endian order from [`crate::state::FNV_START`]. Every bit was checked
+/// independently: a Python model of the pipeline of `docs/design/pokey.md`, "Audio
+/// output", in IEEE f64 arithmetic gives the same sample bits and the same checksums,
+/// with the deterministic evaluation of REQ-014 and with the host `exp`.
+const PORTABLE_CHECKSUMS: [(u32, bool, usize, u64); 4] = [
+    (44_100, false, 223, 0x6DBA_F6A5_67C5_1833),
+    (44_100, true, 223, 0xD3BA_6768_1073_484C),
+    (48_000, false, 242, 0x925B_75BB_EC49_24E4),
+    (48_000, true, 242, 0xB536_4274_A90F_A062),
+];
+
+/// Verifies REQ-014: criterion 3: at 44,100 Hz and 48,000 Hz, the fixed sequence of
+/// volume changes of `portable_samples` gives the sample counts and the checksums of
+/// [`PORTABLE_CHECKSUMS`] on every host, with the linear and with the nonlinear mixer.
+/// The checksum covers the bits of every sample. The stimulus passes below and above
+/// the knee of the curve and uses one, two and four channels.
+#[test]
+fn portable_audio_samples() {
+    for (rate, nonlinear, count, checksum) in PORTABLE_CHECKSUMS {
+        let samples = portable_samples(rate, nonlinear);
+        assert_eq!(samples.len(), count, "{rate} Hz, nonlinear = {nonlinear}");
+        let bytes: Vec<u8> = samples
+            .iter()
+            .flat_map(|s| s.to_bits().to_le_bytes())
+            .collect();
+        assert_eq!(
+            fnv1a(FNV_START, &bytes),
+            checksum,
+            "{rate} Hz, nonlinear = {nonlinear}"
+        );
+    }
 }
