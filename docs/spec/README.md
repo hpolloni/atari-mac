@@ -53,6 +53,7 @@ These items are out of scope. A requirement must not depend on them.
 | 400 to 499 | GTIA, color palette, joystick and paddle inputs | `gtia` | HRM chapters 6, 7.1, 7.2 |
 | 500 to 599 | POKEY: audio, timers, keyboard, interrupts, serial port | `pokey` | HRM chapter 5 |
 | 600 to 699 | Media: cartridges, executables, SIO bus, disk drives | `media` | HRM chapters 8.1, 9.1, 10 |
+| 700 to 799 | Launcher | `frontend` | This project |
 
 ## Priority
 
