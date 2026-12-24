@@ -68,6 +68,15 @@ pub enum FrontendError {
         /// The cause.
         source: io::Error,
     },
+    /// The key map file cannot be used (REQ-098 criterion 6).
+    KeyMap {
+        /// The key map file.
+        path: PathBuf,
+        /// The line number, from 1, for a line error.
+        line: Option<usize>,
+        /// The error message.
+        message: String,
+    },
     /// The window cannot be opened or updated.
     Window(minifb::Error),
     /// Standard output cannot be written.
@@ -86,7 +95,8 @@ impl FrontendError {
             | Self::Media { .. }
             | Self::Screenshot { .. }
             | Self::BasCharacter { .. }
-            | Self::Trace { .. } => 2,
+            | Self::Trace { .. }
+            | Self::KeyMap { .. } => 2,
             Self::BasicNotStarted { .. } | Self::Window(_) | Self::Output(_) => 1,
         }
     }
@@ -123,6 +133,16 @@ impl fmt::Display for FrontendError {
                 f,
                 "BASIC did not start: no Ready prompt after {frames} frames, so the program was not typed"
             ),
+            Self::KeyMap {
+                path,
+                line: Some(line),
+                message,
+            } => write!(f, "{}: line {line}: {message}", path.display()),
+            Self::KeyMap {
+                path,
+                line: None,
+                message,
+            } => write!(f, "{}: {message}", path.display()),
             Self::Window(error) => write!(f, "window: {error}"),
             Self::Output(error) => write!(f, "standard output: {error}"),
         }
@@ -144,7 +164,8 @@ impl Error for FrontendError {
             Self::Usage(_)
             | Self::Unsupported(_)
             | Self::BasCharacter { .. }
-            | Self::BasicNotStarted { .. } => None,
+            | Self::BasicNotStarted { .. }
+            | Self::KeyMap { .. } => None,
             Self::Read { source, .. } | Self::Trace { source, .. } | Self::Output(source) => {
                 Some(source)
             }
@@ -167,6 +188,10 @@ mod tests {
 
     use super::FrontendError;
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table of error messages and exit codes"
+    )]
     #[test]
     fn messages_name_the_file_and_exit_codes() {
         let path = PathBuf::from("x.rom");
@@ -244,6 +269,24 @@ mod tests {
                 1,
             ),
             (
+                FrontendError::KeyMap {
+                    path: PathBuf::from("k.map"),
+                    line: Some(2),
+                    message: "unknown target x".to_owned(),
+                },
+                "k.map: line 2: unknown target x",
+                2,
+            ),
+            (
+                FrontendError::KeyMap {
+                    path: PathBuf::from("k.map"),
+                    line: None,
+                    message: "the file is not UTF-8".to_owned(),
+                },
+                "k.map: the file is not UTF-8",
+                2,
+            ),
+            (
                 FrontendError::Window(minifb::Error::WindowCreate("no".to_owned())),
                 "window: ",
                 1,
@@ -266,6 +309,7 @@ mod tests {
                     | FrontendError::Unsupported(_)
                     | FrontendError::BasCharacter { .. }
                     | FrontendError::BasicNotStarted { .. }
+                    | FrontendError::KeyMap { .. }
             );
             assert_eq!(error.source().is_some(), has_source, "source of {error}");
         }

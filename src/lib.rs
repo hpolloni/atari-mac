@@ -42,6 +42,7 @@ use crate::bas::Typist;
 use crate::cli::{Command, Options, USAGE};
 use crate::error::FrontendError;
 use crate::frontend::{Frontend, load_machine, load_xex, window_title, write_png, xex_warnings};
+use crate::keymap::KeyMap;
 use crate::stats::{Counters, FrameStats, Motor, Stats};
 use crate::trace::TraceWriter;
 
@@ -71,20 +72,36 @@ pub fn start(options: &Options) -> Result<Frontend, FrontendError> {
     start_at(options, DEFAULT_SAMPLE_RATE)
 }
 
-/// Creates the frontend for `options` with the audio sample rate `sample_rate`: reads and
-/// checks the BASIC program file of `--bas` first (REQ-080 criteria 4 and 5), then creates
-/// the machine.
+/// Creates the frontend for `options` with the audio sample rate `sample_rate`.
+///
+/// It reads and checks the key map file of `--keymap` and the BASIC program file of
+/// `--bas` first (REQ-098 criterion 6, REQ-080 criteria 4 and 5), then creates the
+/// machine.
+///
+/// # Errors
+///
+/// The errors of [`keymap::load_option`], [`bas::load`] and [`load_machine`].
+pub fn start_at(options: &Options, sample_rate: u32) -> Result<Frontend, FrontendError> {
+    let keymap = keymap::load_option(options.keymap.as_deref())?;
+    start_with_keymap(options, sample_rate, keymap)
+}
+
+/// Creates the frontend with the key map that the start loaded.
 ///
 /// # Errors
 ///
 /// The errors of [`bas::load`] and [`load_machine`].
-pub fn start_at(options: &Options, sample_rate: u32) -> Result<Frontend, FrontendError> {
+fn start_with_keymap(
+    options: &Options,
+    sample_rate: u32,
+    keymap: KeyMap,
+) -> Result<Frontend, FrontendError> {
     let codes = options
         .bas
         .as_deref()
         .map(|path| bas::load(path, !options.no_run))
         .transpose()?;
-    let mut frontend = Frontend::new(load_machine(options, sample_rate)?);
+    let mut frontend = Frontend::new(load_machine(options, sample_rate)?).with_keymap(keymap);
     if options.auto_return {
         frontend = frontend.with_auto_return();
     }
@@ -108,6 +125,7 @@ pub fn start_at(options: &Options, sample_rate: u32) -> Result<Frontend, Fronten
     reason = "the frontend owns the host clock; the core reads no clock (REQ-014)"
 )]
 fn run_machine(options: &Options, out: &mut impl Write) -> Result<(), FrontendError> {
+    let keymap = keymap::load_option(options.keymap.as_deref())?;
     if let Some(categories) = options.log {
         logging::install(categories);
     }
@@ -131,7 +149,7 @@ fn run_machine(options: &Options, out: &mut impl Write) -> Result<(), FrontendEr
             .map_err(FrontendError::Output)?;
         }
     }
-    let mut frontend = start_at(options, audio.sample_rate())?;
+    let mut frontend = start_with_keymap(options, audio.sample_rate(), keymap)?;
     if let Some(trace) = &options.trace {
         let output = trace.open().map_err(|source| FrontendError::Trace {
             path: trace.file.clone(),

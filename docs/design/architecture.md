@@ -234,21 +234,21 @@ A key map file replaces selected host keys of this table (REQ-098, REQ-099).
 ### Key map file (REQ-098, REQ-099)
 
 `--keymap <file>` sets `Options::keymap: Option<PathBuf>`. `USAGE` and the README options
-table list the option as `--keymap <file>       Map host keys to Atari keyboard and
+table list the option as `--keymap <file>      Map host keys to Atari keyboard and
 joystick actions`. A second `--keymap` replaces the first, so `Options::keymap` holds the
 last path. The frontend reads no default file. The `--bas` typing and the automatic RETURN
 of `--cas` press the Atari keys directly and are not changed by a key map.
 
-The frontend calls `keymap::load` after the command line is parsed and before
-`load_machine`, so a bad map stops the start before a machine, window or audio stream
-exists. A file that cannot be read gives `FrontendError::Read`. A file that is not UTF-8 or
-has a line error gives `FrontendError::KeyMap { path, line: Option<usize>, message }`. The
-display text is `<path>: <message>` or `<path>: line <line>: <message>`, and the exit
-status is 2. The frontend reads the file once and keeps the `KeyMap` for the run.
+The frontend calls `keymap::load_option` after the command line is parsed and before the
+audio stream and `load_machine`, so a bad map stops the start before a machine, window or
+audio stream exists. A file that cannot be read gives `FrontendError::Read`. A file that is
+not UTF-8 or has a line error gives `FrontendError::KeyMap { path, line: Option<usize>,
+message }`. The display text is `<path>: <message>` or `<path>: line <line>: <message>`,
+and the exit status is 2. The frontend reads the file once and keeps the `KeyMap` for the
+run.
 
-The module `keymap` is split into `src/keymap/mod.rs` (the public types and input
-application), `src/keymap/default.rs` (the default table and `map_key` of REQ-009, REQ-010
-and REQ-017) and `src/keymap/file.rs` (the parser and the name tables), so that the parser
+The module `keymap` has `src/keymap.rs` (the public types, the default table and the input
+application) and `src/keymap/file.rs` (the parser and the name tables), so that the parser
 stays below the complexity limits of REQ-058 and REQ-059.
 
 File format:
@@ -275,11 +275,13 @@ File format:
   `<name> is not remappable`, or `duplicate host key <name>`. `<name>` is the token as
   written in the file.
 
-`KeyMap` holds a map from `minifb::Key` to `Binding`. `Binding` is `Action(Action)` for a
-target in the allowed set or `None` for the target `NONE`. The default map is not copied
-into this map. `KeyMap::parse(text)` returns a `KeyMap` or a `MapError` with the line and
-message. `KeyMap::binding(key)` returns the binding of a host key if the file has one.
-`keymap::load(path)` reads the file and makes the frontend error.
+`KeyMap` holds a map from `minifb::Key` to `Binding`. `Binding` is `Action(Target)` for a
+target in the allowed set or `None` for the target `NONE`. `Target` is one of the Atari
+key, modifier, BREAK and joystick targets, so a fixed action has no target value. The
+default map is not copied into this map. `KeyMap::parse(text)` returns a `KeyMap` or a
+`MapError` with the line and message. `KeyMap::binding(key)` returns the binding of a host
+key if the file has one. `keymap::load_option(path)` reads the file and makes the frontend
+error, or gives the default map when there is no path.
 
 Input (REQ-099). `InputState::from_keys` stays the default call of REQ-009, REQ-010 and
 REQ-017. `InputState::from_keys_with(map, keys, previous)` takes a `KeyMap`; `Frontend`
@@ -994,7 +996,7 @@ file error.
 | REQ-006 | `crates/harness/tests/boot.rs` `option_key_disables_basic`, `basic_is_mapped_without_option` |
 | REQ-012 | `tests/cli.rs` `loads_cart_xex_and_disk` (criterion 1), `rejects_bad_cart_xex_and_disk` (criterion 2) |
 | REQ-013 | `tests/cli.rs` `headless_writes_screenshot` |
-| REQ-080 | `tests/cli.rs` `bas_runs_program` (1), `bas_no_run_only_types` (2), `bas_line_endings` (3), `bas_rejects_unknown_character` (4), `bas_missing_file` (5), `bas_waits_for_ready` (6), `bas_window_shows_typing` (7), `bas_help_and_no_run_alone` (8), `bas_typed_listing_equals_file` (9), `bas_typed_listing_keeps_lower_case` (9), `bas_pong_typing_frames` (10); `src/frontend.rs` unit test `bas_turbo_until_typed` (7) |
+| REQ-080 | `tests/cli.rs` `bas_runs_program` (1), `bas_no_run_only_types` (2), `bas_line_endings` (3), `bas_rejects_unknown_character` (4), `bas_missing_file` (5), `bas_waits_for_ready` (6), `bas_window_shows_typing` (7), `bas_help_and_no_run_alone` (8), `bas_typed_listing_equals_file` (9), `bas_typed_listing_keeps_lower_case` (9), `bas_pong_typing_frames` (10); `src/frontend/tests.rs` unit test `bas_turbo_until_typed` (7) |
 | REQ-081 | `tests/cli.rs` `cas_loads_tape` (1), `cas_rejects_bad_files` (2), `cas_key_presses` (3), `cas_boots_tape` (4, NTSC and PAL), `cas_help_lists_option` (5), `cas_with_bas_rejected` (6) |
 | REQ-092 | `tests/cli.rs` `auto_return_presses_return` (1, NTSC and PAL), `auto_return_headless_boot` (2, NTSC and PAL), `auto_return_needs_cas` (3), `cas_without_auto_return` (4), `auto_return_help` (5) |
 | REQ-093 | `tests/cli.rs` `no_basic_holds_option` (1), `no_basic_ram_at_a000` (2), `no_basic_with_cas` (3), `no_basic_with_disk` (4), `no_basic_with_bas_and_xex` (5), `no_basic_help` (6) |
@@ -1002,14 +1004,14 @@ file error.
 | REQ-097 | `src/cli.rs` unit tests `combination_messages` (criteria 1 to 6), `combination_order` (8); `tests/cli_errors.rs` `combination_error_output` (7) |
 | REQ-091 | `tests/cli.rs` `fast_tape_default_on` (1), `no_fast_tape_option` (2), `no_fast_tape_help` (3); `src/cli.rs` unit test `no_fast_tape_parses` |
 | REQ-094 | `tests/cli.rs` `fast_disk_default_on` (1, with `--disk`, `--xex` and no media), `no_fast_disk_option` (2: the boot test disk of REQ-636 boots on the serial path, with the disk turbo), `fast_disk_boots_faster` (3), `no_fast_disk_help` (4); `src/cli.rs` unit test `no_fast_disk_parses` |
-| REQ-095 | `src/frontend.rs` unit tests `disk_turbo_follows_transfers` (1, 2, fake clock, the boot test disk of REQ-636 with `AltirraOS` and the shortcut off), `empty_drive_keeps_pacing` (3), `disk_turbo_presents_frames` (4, fake clock and device), `disk_turbo_keeps_machine_state` (5); `tests/frontend_log.rs` `disk_turbo_records` (6); the core query of `media.md`, "Disk transfer": `crates/atari-core/src/media/tests/sio.rs` `req095_transfer_span` (1: a read, a write and a NAK), `req095_transfer_edges` (1: a bad frame, a frame for another device, a cut reply, `transact`, a removed drive and `reset`), each with a host that drives `SioBus`, `crates/harness/tests/media.rs` `req095_transfer_on_serial_boot` (1: with `AltirraOS` and the shortcut off, `Machine::disk_transfer` is active from the start bit of the first command byte, `IRQST` bit 3, to the end of the last reply byte, cycle by cycle) |
-| REQ-082 | `src/frontend.rs` unit tests `tape_turbo_follows_motor_line` (1, fake clock), `motor_line_without_tape_keeps_pacing` (2), `tape_turbo_presents_frames` (3), `tape_turbo_keeps_machine_state` (4), `tape_turbo_stops_audio` (5, fake device) |
+| REQ-095 | `src/frontend/tests.rs` unit tests `disk_turbo_follows_transfers` (1, 2, fake clock, the boot test disk of REQ-636 with `AltirraOS` and the shortcut off), `empty_drive_keeps_pacing` (3), `disk_turbo_presents_frames` (4, fake clock and device), `disk_turbo_keeps_machine_state` (5); `tests/frontend_log.rs` `disk_turbo_records` (6); the core query of `media.md`, "Disk transfer": `crates/atari-core/src/media/tests/sio.rs` `req095_transfer_span` (1: a read, a write and a NAK), `req095_transfer_edges` (1: a bad frame, a frame for another device, a cut reply, `transact`, a removed drive and `reset`), each with a host that drives `SioBus`, `crates/harness/tests/media.rs` `req095_transfer_on_serial_boot` (1: with `AltirraOS` and the shortcut off, `Machine::disk_transfer` is active from the start bit of the first command byte, `IRQST` bit 3, to the end of the last reply byte, cycle by cycle) |
+| REQ-082 | `src/frontend/tests.rs` unit tests `tape_turbo_follows_motor_line` (1, fake clock), `motor_line_without_tape_keeps_pacing` (2), `tape_turbo_presents_frames` (3), `tape_turbo_keeps_machine_state` (4), `tape_turbo_stops_audio` (5, fake device) |
 | REQ-083 | `src/stats.rs` unit tests `stats_line_each_second` (1, fake clock), `stats_frame_rate_and_speed` (2, 3), `stats_shown_and_underruns` (4, 7), `stats_emulation_time` (5), `stats_turbo_and_motor` (6); `tests/cli.rs` `stats_headless_lines` (1, 4, 7), `no_stats_without_option` (8), `stats_help_lists_option` (9) |
 | REQ-084 | `crates/harness/tests/event_log.rs` `tape_records` (1, 2, 3), `sio_records` (1, 2, 3, the serial path and the SIOV shortcut), `reset_records` (1, 2, 3), `media_records` (1, 2, 3), `log_keeps_machine_state` (4), `no_logger_calls_when_off` (5) |
 | REQ-085 | `src/logging.rs` unit tests `log_categories_parse` (1, 4), `logger_filters_category_and_level` (1), `log_line_format` (2); `tests/frontend_log.rs` `frontend_records` (2, 3); `tests/cli.rs` `log_writes_tape_lines` (2, the tape lines of the headless binary), `log_rejects_unknown_category` (4), `no_log_without_option` (5), `log_help_lists_option` (6) |
-| REQ-019 | `tests/cli.rs` `filters_off_without_flags` (1), `artifacting_flag_filters_screenshot` (2), `pal_blending_flag_filters_screenshot` (3), `help_lists_filter_flags` (4), `filter_flag_needs_matching_standard` (5); `src/cli.rs` unit test `filter_flags_and_standards` (5); `src/frontend.rs` unit test `filters_apply_to_their_standard` (2, 3) |
-| REQ-007 | Demonstration: the commands in the acceptance criteria; evidence `docs/verification/REQ-007.md`. The pacing logic: `src/frontend.rs` unit tests `paced_frames_keep_the_frame_rate` (1, fake clock), `pacer_keeps_the_frame_rate` |
-| REQ-011 | Demonstration: the commands in the acceptance criteria; evidence `docs/verification/REQ-011.md`. The ring and the wait correction: `src/audio.rs` unit tests `ring_plays_samples_in_order`, `ring_without_samples_is_silent`, `ring_counts_underruns`, `ring_drops_oldest_when_full`, `correction_follows_the_level`; `src/frontend.rs` unit tests `audio_ring_has_no_underruns` (1, fake clock and device), `step_hands_over_the_frame_audio` |
+| REQ-019 | `tests/cli.rs` `filters_off_without_flags` (1), `artifacting_flag_filters_screenshot` (2), `pal_blending_flag_filters_screenshot` (3), `help_lists_filter_flags` (4), `filter_flag_needs_matching_standard` (5); `src/cli.rs` unit test `filter_flags_and_standards` (5); `src/frontend/tests.rs` unit test `filters_apply_to_their_standard` (2, 3) |
+| REQ-007 | Demonstration: the commands in the acceptance criteria; evidence `docs/verification/REQ-007.md`. The pacing logic: `src/frontend/tests.rs` unit tests `paced_frames_keep_the_frame_rate` (1, fake clock), `pacer_keeps_the_frame_rate` |
+| REQ-011 | Demonstration: the commands in the acceptance criteria; evidence `docs/verification/REQ-011.md`. The ring and the wait correction: `src/audio.rs` unit tests `ring_plays_samples_in_order`, `ring_without_samples_is_silent`, `ring_counts_underruns`, `ring_drops_oldest_when_full`, `correction_follows_the_level`; `src/frontend/tests.rs` unit tests `audio_ring_has_no_underruns` (1, fake clock and device), `step_hands_over_the_frame_audio` |
 | REQ-008 | Demonstration: the commands in the acceptance criteria; evidence `docs/verification/REQ-008.md` |
 | REQ-001 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-001.md` |
 | REQ-015 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-015.md` |
@@ -1018,9 +1020,9 @@ file error.
 | REQ-009 | `src/keymap.rs` unit tests `every_table_entry_maps`, `every_atari_key_has_a_host_key` |
 | REQ-010 | `src/keymap.rs` unit test `joystick_keys` |
 | REQ-017 | `src/keymap.rs` unit test `control_keys` |
-| REQ-017 | `src/frontend.rs` unit test `pause_stops_frames` |
-| REQ-098 | `src/keymap.rs` unit tests `keymap_defaults_without_file` (1), `keymap_parses_bindings_and_comments` (2, 3), `keymap_override_replaces_default` (4), `keymap_none_removes_action` (4), `keymap_rejects_duplicate_host_key` (4, 6), `keymap_rejects_fixed_names` (5), `keymap_rejects_unknown_and_bad_lines` (3, 6), `keymap_names_cover_keys_and_targets` (3); `tests/cli.rs` `keymap_option_loads_file` (1, 7), `keymap_bad_file_stops_startup` (6), `keymap_help_lists_option` (7), `keymap_repeated_option_uses_last` (8) |
-| REQ-099 | `src/keymap.rs` unit tests `keymap_shift_control_apply_to_key_target` (1), `keymap_modifier_targets_affect_other_keys` (2), `keymap_joystick_ignores_modifiers` (3), `keymap_override_removes_fixed_default` (4), `keymap_unmapped_keys_keep_behavior` (5); `tests/cli.rs` `keymap_does_not_change_unpressed_run` (6) |
+| REQ-017 | `src/frontend/tests.rs` unit test `pause_stops_frames` |
+| REQ-098 | `src/keymap.rs` unit tests `keymap_defaults_without_file` (1), `keymap_override_replaces_default` (4), `keymap_none_removes_action` (4); `src/keymap/file.rs` unit tests `keymap_parses_bindings_and_comments` (2, 3), `keymap_rejects_duplicate_host_key` (4, 6), `keymap_rejects_fixed_names` (5), `keymap_rejects_unknown_and_bad_lines` (3, 6), `keymap_names_cover_keys_and_targets` (3); `tests/keymap.rs` `keymap_option_loads_file` (1, 7), `keymap_bad_file_stops_startup` (6), `keymap_help_lists_option` (7), `keymap_repeated_option_uses_last` (8) |
+| REQ-099 | `src/keymap.rs` unit tests `keymap_shift_control_apply_to_key_target` (1), `keymap_modifier_targets_affect_other_keys` (2), `keymap_joystick_ignores_modifiers` (3), `keymap_override_removes_fixed_default` (4), `keymap_unmapped_keys_keep_behavior` (5); `tests/keymap.rs` `keymap_does_not_change_unpressed_run` (6) |
 | REQ-014 | `crates/harness/tests/boot.rs` `emulation_is_deterministic`; clippy `disallowed-methods`; `pokey.rs` `portable_audio_samples` (3, fixed checksums and sample counts at both rates and mixer settings); `audio.rs` `one_minus_exp_neg_accuracy_and_saturation` |
 | REQ-016 | `crates/harness/tests/robustness.rs` `random_files_do_not_panic`, `random_programs_do_not_panic` |
 | REQ-018 | `crates/harness/tests/boot.rs` `save_state_round_trip`; `crates/atari-core/src/state.rs` unit test `values_round_trip`; `crates/harness/tests/media.rs` `save_state_after_disk_write` (2) |

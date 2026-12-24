@@ -50,6 +50,7 @@ cargo run --release -- --bas examples/audctl.bas   # the POKEY AUDCTL modes
 | `--no-fast-tape` | Read the tape records at the real speed, with no tape shortcut (REQ-644) |
 | `--auto-return` | With `--cas`: press RETURN after the prompt tone, so the tape boots with no key press (also headless) |
 | `--no-basic` | Hold OPTION at power-on, so the OS boots with BASIC off (RAM at `$A000-$BFFF`); also with `--cas` and `--disk` |
+| `--keymap <file>` | Map host keys to Atari keyboard and joystick 1 actions for this run; other keys keep the default map |
 | `--pal` | PAL machine (default: NTSC) |
 | `--scale <n>` | Window scale, 1 to 8 (default: 2) |
 | `--artifacting` | NTSC artifacting filter: false colors for hi-res pixel patterns |
@@ -66,6 +67,11 @@ cargo run --release -- --bas examples/audctl.bas   # the POKEY AUDCTL modes
 Keys: F1 inverse, F2 START, F3 SELECT, F4 OPTION, F5 RESET, F6 HELP, F7 BREAK, F9 pause,
 F10 cold reset, the arrow keys and the left Option key for joystick 1, Command+Escape quit.
 `cargo run --release -- --help` shows the full list.
+
+`--keymap <file>` replaces selected host keys. Each line is `<host-key> = <target>`, and a
+`#` starts a comment. For example, `F2 = A` and `W = JOYSTICK UP`; `NONE` removes a key.
+The file format and the names are in `docs/design/architecture.md`, "Key map file".
+See `examples/keymap.txt` for a complete example.
 
 ## ROMs
 

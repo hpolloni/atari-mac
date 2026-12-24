@@ -45,6 +45,7 @@ Options:
   --no-fast-tape       Read the tape records at the real speed (no tape shortcut)
   --auto-return        With --cas: press RETURN after the prompt tone
   --no-basic           Hold OPTION at power-on: boot with BASIC off
+  --keymap <file>      Map host keys to Atari keyboard and joystick actions
   --bas <file>         Type a BASIC program from a text file at Ready, then RUN it
   --no-run             With --bas: type the program, but do not RUN it
   --pal                PAL machine (default: NTSC)
@@ -95,6 +96,8 @@ pub struct Options {
     /// The frontend holds OPTION at the power-on cold reset until frame 60, so BASIC is off
     /// (`--no-basic`, REQ-093).
     pub no_basic: bool,
+    /// The key map file (`--keymap`, REQ-098).
+    pub keymap: Option<PathBuf>,
     /// Run without a window.
     pub headless: bool,
     /// The number of frames to run. `None` runs until the user quits.
@@ -135,6 +138,7 @@ impl Default for Options {
             fast_disk: true,
             auto_return: false,
             no_basic: false,
+            keymap: None,
             headless: false,
             frames: None,
             screenshot: None,
@@ -213,6 +217,9 @@ struct Args {
     /// `--no-basic`.
     #[arg(long)]
     no_basic: bool,
+    /// `--keymap <file>`.
+    #[arg(long, value_parser = path())]
+    keymap: Option<PathBuf>,
     /// `--bas <file>`.
     #[arg(long, value_parser = path())]
     bas: Option<PathBuf>,
@@ -285,6 +292,7 @@ impl Args {
             fast_disk: !self.no_fast_disk,
             auto_return: self.auto_return,
             no_basic: self.no_basic,
+            keymap: self.keymap,
             headless: self.headless,
             frames: self.frames,
             screenshot: self.screenshot,
@@ -639,6 +647,8 @@ mod tests {
             "--bas",
             "game.bas",
             "--no-run",
+            "--keymap",
+            "keys.txt",
             "--audio-stats",
             "--stats",
             "--log",
@@ -659,6 +669,7 @@ mod tests {
                 fast_disk: true,
                 auto_return: false,
                 no_basic: false,
+                keymap: Some("keys.txt".into()),
                 headless: true,
                 frames: Some(180),
                 screenshot: Some("out.png".into()),
