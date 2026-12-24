@@ -42,7 +42,7 @@ must not become longer. Put new code in `src/window.rs` or a new module.
 | REQ-007 | Text unchanged. The window loop moves to SDL2. | User runs the demonstration again: `--frames 600` with window and audio, and `--headless --frames 6000`. Update `docs/verification/REQ-007.md` only with the user's confirmation. |
 | REQ-008 | Text unchanged. Implementation changes from `minifb` to SDL2. | User confirms scale 2, scale 3, title and typing. Update `docs/verification/REQ-008.md` only with the user's confirmation. Add unit test `rgb24_encodes_red_green_blue` to the REQ-008 test plan row. |
 | REQ-009 | Acceptance text unchanged. The host key type is the new `HostKey`, not `minifb::Key`. | Existing `src/keymap.rs` unit tests keep their names. Add `sdl_scancodes_map_to_host_keys` in `src/host_key.rs` to its test plan row. |
-| REQ-010 | Default key mapping unchanged. Notes point to OI-059 for game controller input. | Existing `src/keymap.rs` test `joystick_keys` unchanged. New controller tests only after the OI-059 decision. |
+| REQ-010 | Default key mapping unchanged. REQ-010 is amended with the controller mapping after the OI-059 decision (owner answer, 2026-12-24). No new requirement ID range is opened. | Existing `src/keymap.rs` test `joystick_keys` unchanged. New controller tests in the REQ-010 test plan row only after the OI-059 decision. |
 | REQ-011 | Text and `cpal` output unchanged. SDL2 audio is not initialized. | User runs the `--audio-stats` demonstration again. Update `docs/verification/REQ-011.md` only with the user's confirmation. |
 | REQ-013 | Headless mode unchanged. `--headless` opens no SDL2 window and no SDL2 audio. | `tests/cli.rs` tests unchanged and pass. |
 | REQ-017 | Default keys unchanged. | Existing `src/keymap.rs` test `control_keys` and `src/frontend.rs` test `pause_stops_frames` unchanged. |
@@ -55,8 +55,10 @@ must not become longer. Put new code in `src/window.rs` or a new module.
 | REQ-058, REQ-059 | New code must stay below the complexity and line limits. `src/frontend.rs` stays at or below 2128 lines. | `make spec-check`. |
 | REQ-060 | New changed lines need mutants that a test catches. | `make mutants`. |
 
-No requirement status changes. No new requirement is added. Game controller input needs a
-user decision (OI-059).
+No requirement status changes. No new requirement is added. Owner answer (2026-12-24):
+amend REQ-010 to cover the SDL2 controller input, and do not open a new requirement ID
+range for this migration. The controller mapping is a user decision (OI-059), still
+pending.
 
 Changes to `docs/design/architecture.md` in Slice 2:
 
@@ -174,8 +176,8 @@ variant. The unit test `messages_name_the_file_and_exit_codes` uses
 thread does now. The emulation thread uses no SDL2 function. `window::run` does this:
 
 1. Call `sdl2::init()`. Map an error to `FrontendError::Window`.
-2. Get `sdl.video()` and `sdl.event_pump()`. Get `sdl.game_controller()` only when a
-   controller requirement applies (Slice 3).
+2. Get `sdl.video()` and `sdl.event_pump()`. Get `sdl.game_controller()` only when OI-059
+   selects controller input (Slice 3).
 3. Set the hint `SDL_RENDER_SCALE_QUALITY` to `nearest`.
 4. Create the window with `WindowBuilder::new(&video, title, width as u32, height as u32)`
    and `.allow_highdpi()`. Do not call `.resizable()`. `(width, height)` is
@@ -336,16 +338,17 @@ Files:
 Checks: the commands in "Verification and gates". The tree must build with no `minifb`
 entry in `Cargo.toml` and `Cargo.lock`, and `cargo tree -i minifb` must fail.
 
-### Slice 3: Game controller input (blocked by OI-059)
+### Slice 3: Game controller input (pending the OI-059 user decision)
 
-Do not start this slice before the user decides OI-059. The default plan, if the user
-chooses option 2 of OI-059, is:
+Do not start this slice before the user decides OI-059. The requirement for this slice is
+REQ-010; no new requirement is added. The default plan, if the user chooses option 2 of
+OI-059, is:
 
 - `src/controller.rs` (new): a pure `ControllerState` with the five switches of joystick 1
   (`up`, `down`, `left`, `right`, `fire`) and `apply(axis, value)` / `set_button(button,
   down)` methods. The mapping has a dead zone at half range for the left stick, the D-pad
   buttons for directions, and the bottom face button for fire. Unit tests name the mapping
-  in the new requirement text or in REQ-010.
+  in the REQ-010 test plan row.
 - `src/keymap.rs`: `InputState::from_input(keys: &[HostKey], controller: &ControllerState,
   previous: &Self)` merges the controller switches into joystick 1. `from_keys` stays as a
   wrapper with an empty controller, so REQ-009, REQ-010 and REQ-017 tests stay valid.
@@ -357,8 +360,8 @@ chooses option 2 of OI-059, is:
   `ControllerButtonDown`, `ControllerButtonUp` and `ControllerAxisMotion`, and clear the
   controller state on removal. Keep the controller state in `Shared`.
 - `src/lib.rs`: add `pub mod controller;` if the module is used by the frontend.
-- `docs/spec/requirements/REQ-010.md` or a new requirement: the user decision. The next
-  free requirement ID needs a user decision because the frontend range 080 to 099 is full.
+- `docs/spec/requirements/REQ-010.md`: amend the requirement and its acceptance criteria
+  with the user decision. Do not add a new requirement ID.
 - `docs/design/architecture.md`: new "Game controller" subsection and test plan names.
 - `docs/design/sdl2-migration.md`: record the decision and the chosen mapping.
 
@@ -431,11 +434,10 @@ The evidence records `docs/verification/REQ-007.md`, `docs/verification/REQ-008.
 ## Open issues
 
 1. **Game controller scope and mapping (OI-059).** The goal names game controller input,
-   but no requirement defines it. The frontend requirement range 080 to 099 is full. The
-   user must decide the controller mapping and whether to amend REQ-010 or add a new
-   requirement. Slice 3 is blocked until then. The SDL2 game controller subsystem can be
-   initialized in Slice 2, but no controller event changes machine input before the
-   decision.
+   and the requirement is REQ-010 (owner answer, 2026-12-24; no new requirement ID range).
+   The controller mapping is a user decision on a question card. Slice 3 stays pending
+   until the user answers. The SDL2 game controller subsystem can be initialized in
+   Slice 2, but no controller event changes machine input before the decision.
 2. **SDL2 linkage.** The plan uses the system SDL2 with `use-pkgconfig` and Homebrew
    `brew install sdl2 pkg-config`. The alternative is `features = ["bundled",
    "static-link"]`, which needs `cmake` and has no runtime system dependency. The behavior
