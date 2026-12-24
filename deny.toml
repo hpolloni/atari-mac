@@ -4,8 +4,8 @@
 all-features = true
 # Check only the dependencies of the hosts that the project builds for: the macOS
 # frontend and the Linux CI runners (see `docs/design/architecture.md`, "CI targets").
-# Without this list, cargo-deny also checks the Redox and Windows dependencies of
-# `minifb` (Redox brings `sdl2` with a second `bitflags` version).
+# Without this list, cargo-deny also checks the dependencies of other targets that the
+# project does not build.
 targets = [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",

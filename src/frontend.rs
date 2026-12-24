@@ -2,19 +2,19 @@
 //! conversion, frame pacing and the PNG screenshot.
 //!
 //! Design: `docs/design/architecture.md`, "Frontend". The window loop in
-//! [`crate::window`] only moves data between `minifb` and the functions here.
+//! [`crate::window`] only moves data between SDL2 and the functions here.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::host_key::HostKey;
 use atari_core::debug::RunEnd;
 use atari_core::gtia::{ConsoleKeys, FRAME_HEIGHT, FRAME_WIDTH};
 use atari_core::keyboard::RETURN;
 use atari_core::media::{Cartridge, DiskImage, MediaError, Tape, Xex};
 use atari_core::{ConfigError, Machine, MachineConfig, VideoStandard, palette};
-use minifb::Key;
 
 use crate::audio::AudioSink;
 use crate::bas::{NotReady, READY_TIMEOUT_FRAMES, Typist};
@@ -553,7 +553,7 @@ impl Frontend {
     /// # Errors
     ///
     /// [`FrontendError::BasicNotStarted`] when the typist does not see the `Ready` prompt.
-    pub fn step(&mut self, keys: &[Key]) -> Result<Flow, FrontendError> {
+    pub fn step(&mut self, keys: &[HostKey]) -> Result<Flow, FrontendError> {
         self.audio.clear();
         self.media_turbo = false;
         let input = InputState::from_keys(keys, &self.input);
@@ -842,10 +842,10 @@ mod tests {
     use std::process::id;
     use std::time::{Duration, Instant};
 
+    use crate::host_key::HostKey::{self, Escape, LeftSuper};
     use atari_core::gtia::{FRAME_HEIGHT, FRAME_WIDTH};
     use atari_core::media::{CartKind, DiskImage, MediaError, Tape, Xex};
     use atari_core::{Machine, MachineConfig, VideoStandard, keyboard, palette};
-    use minifb::Key;
 
     use super::{
         AfterFrame, DisplayFilters, Flow, FrameAudio, Frontend, Pacer, Pacing,
@@ -880,7 +880,7 @@ mod tests {
         path
     }
 
-    fn step(frontend: &mut Frontend, keys: &[Key]) {
+    fn step(frontend: &mut Frontend, keys: &[HostKey]) {
         assert_eq!(frontend.step(keys).unwrap(), Flow::Continue, "{keys:?}");
     }
 
@@ -1036,7 +1036,7 @@ mod tests {
         assert_eq!(frontend.machine().frame_count(), 1, "one frame");
         assert_eq!(frontend.frames_run(), 1, "one frame run");
         assert_eq!(
-            frontend.step(&[Key::LeftSuper, Key::Escape]).unwrap(),
+            frontend.step(&[LeftSuper, Escape]).unwrap(),
             Flow::Quit,
             "Command + Escape"
         );
@@ -1055,28 +1055,28 @@ mod tests {
     fn keys_reach_the_machine() {
         let mut frontend = Frontend::new(machine());
         for keys in [
-            &[Key::LeftShift][..],
-            &[Key::LeftShift, Key::A],
-            &[Key::A, Key::B],
-            &[Key::F2, Key::F7, Key::Up, Key::LeftAlt],
-            &[Key::F5],
+            &[HostKey::LeftShift][..],
+            &[HostKey::LeftShift, HostKey::A],
+            &[HostKey::A, HostKey::B],
+            &[HostKey::F2, HostKey::F7, HostKey::Up, HostKey::LeftAlt],
+            &[HostKey::F5],
             &[],
         ] {
             step(&mut frontend, keys);
         }
         // TRIG0 (joystick 1 trigger) reads 1 when the trigger is up.
         assert_eq!(frontend.machine().peek(0xD010), 1, "trigger released");
-        step(&mut frontend, &[Key::LeftAlt]);
+        step(&mut frontend, &[HostKey::LeftAlt]);
         assert_eq!(frontend.machine().peek(0xD010), 0, "trigger pressed");
         frontend.machine_mut().poke_ram(0x1234, 0x99);
-        step(&mut frontend, &[Key::F10]);
+        step(&mut frontend, &[HostKey::F10]);
         assert_eq!(
             frontend.machine().peek_ram(0x1234),
             0,
             "F10 (cold reset) clears RAM"
         );
         frontend.machine_mut().poke_ram(0x1234, 0x99);
-        step(&mut frontend, &[Key::F10]);
+        step(&mut frontend, &[HostKey::F10]);
         assert_eq!(
             frontend.machine().peek_ram(0x1234),
             0x99,
@@ -1090,7 +1090,7 @@ mod tests {
     fn typing_ignores_host_keys_until_ready_timeout() {
         let mut frontend = Frontend::new(machine()).with_typist(Typist::new(vec![keyboard::A]));
         assert!(frontend.typist().is_some(), "typing");
-        step(&mut frontend, &[Key::F9]);
+        step(&mut frontend, &[HostKey::F9]);
         assert!(!frontend.paused(), "F9 does not pause while typing");
         assert_eq!(frontend.frames_run(), 1, "one frame");
         frontend
@@ -1111,7 +1111,7 @@ mod tests {
             "timeout in run_frames"
         );
         assert_eq!(
-            frontend.step(&[Key::LeftSuper, Key::Escape]).unwrap(),
+            frontend.step(&[LeftSuper, Escape]).unwrap(),
             Flow::Quit,
             "quit while typing"
         );
@@ -1193,14 +1193,14 @@ mod tests {
     fn pause_stops_frames() {
         let mut frontend = Frontend::new(machine());
         step(&mut frontend, &[]);
-        step(&mut frontend, &[Key::F9]);
+        step(&mut frontend, &[HostKey::F9]);
         assert!(frontend.paused(), "F9 pauses");
         let frames = frontend.machine().frame_count();
         let start = Instant::now();
         let mut pacer = Pacer::new(VideoStandard::Ntsc, start);
         let mut clock = start;
         for _ in 0..60 {
-            step(&mut frontend, &[Key::F9]);
+            step(&mut frontend, &[HostKey::F9]);
             clock += pacer.wait(clock);
         }
         assert_eq!(
@@ -1210,7 +1210,7 @@ mod tests {
         );
         assert!(clock > start, "the fake clock advanced");
         step(&mut frontend, &[]);
-        step(&mut frontend, &[Key::F9]);
+        step(&mut frontend, &[HostKey::F9]);
         assert!(!frontend.paused(), "F9 again continues");
         assert_eq!(
             frontend.machine().frame_count(),
@@ -1438,7 +1438,7 @@ mod tests {
         frontend.run_frames(10).unwrap();
         let count = f64::from(u32::try_from(frontend.audio().len()).unwrap());
         assert!(count <= most, "headless: one frame of samples, not {count}");
-        step(&mut frontend, &[Key::F9]);
+        step(&mut frontend, &[HostKey::F9]);
         assert!(frontend.paused(), "paused");
         step(&mut frontend, &[]);
         assert!(frontend.audio().is_empty(), "no samples while paused");
@@ -1677,7 +1677,7 @@ mod tests {
             &mut self,
             frontend: &mut Frontend,
             motor: u8,
-            keys: &[Key],
+            keys: &[HostKey],
         ) -> (bool, AfterFrame) {
             frontend.machine_mut().poke_ram(MOTOR, motor);
             let motor_on = frontend.machine().tape_motor_on();
@@ -1687,7 +1687,7 @@ mod tests {
         /// One frame of the window loop: steps the frontend with `keys` (the frame takes
         /// 3 ms of host time), runs [`after_step`] and the wait, and plays the device up to
         /// the new time. Returns the result of [`after_step`].
-        fn run(&mut self, frontend: &mut Frontend, keys: &[Key]) -> AfterFrame {
+        fn run(&mut self, frontend: &mut Frontend, keys: &[HostKey]) -> AfterFrame {
             step(frontend, keys);
             self.clock += Duration::from_millis(3);
             self.play();
@@ -1809,8 +1809,8 @@ mod tests {
         let mut paced_run = Loop::new();
         let mut turbo_frames = 0;
         for frame in 0..160 {
-            let keys: &[Key] = if (30..40).contains(&frame) {
-                &[Key::A]
+            let keys: &[HostKey] = if (30..40).contains(&frame) {
+                &[HostKey::A]
             } else {
                 &[]
             };
@@ -2085,8 +2085,8 @@ mod tests {
         let mut paced_run = Loop::new();
         let mut turbo_frames = 0;
         for frame in 0..150 {
-            let keys: &[Key] = if (20..30).contains(&frame) {
-                &[Key::A]
+            let keys: &[HostKey] = if (20..30).contains(&frame) {
+                &[HostKey::A]
             } else {
                 &[]
             };

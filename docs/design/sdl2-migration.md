@@ -1,5 +1,8 @@
 # SDL2 migration plan
 
+Status: implemented for Slices 1 and 2 (2026-12-24). Slice 3 waits for the OI-059 user
+decision, and Slice 4 waits for the user demonstrations.
+
 ## Scope
 
 This document is the plan to replace `minifb` with SDL2 in the `atari-mac` frontend.

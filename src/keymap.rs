@@ -9,10 +9,10 @@
 //! types `<`, which is the unshifted Atari `<` key. For letters and for the other keys,
 //! the Atari SHIFT state follows the host Shift keys.
 
+use crate::host_key::HostKey;
 use atari_core::JoystickState;
 use atari_core::gtia::ConsoleKeys;
 use atari_core::keyboard::{CONTROL, RETURN, SHIFT};
-use minifb::Key;
 
 /// Atari key codes (REQ-523) that the map uses and that `atari_core::keyboard` does not
 /// export yet.
@@ -110,34 +110,34 @@ const fn character(plain: Option<u8>, with_shift: Option<u8>, shift: bool) -> Op
 }
 
 /// Maps a letter key to its Atari key code (REQ-523).
-const fn letter_code(key: Key) -> Option<u8> {
+const fn letter_code(key: HostKey) -> Option<u8> {
     Some(match key {
-        Key::A => 0x3F,
-        Key::B => 0x15,
-        Key::C => 0x12,
-        Key::D => 0x3A,
-        Key::E => 0x2A,
-        Key::F => 0x38,
-        Key::G => 0x3D,
-        Key::H => 0x39,
-        Key::I => 0x0D,
-        Key::J => 0x01,
-        Key::K => 0x05,
-        Key::L => 0x00,
-        Key::M => 0x25,
-        Key::N => 0x23,
-        Key::O => 0x08,
-        Key::P => 0x0A,
-        Key::Q => 0x2F,
-        Key::R => 0x28,
-        Key::S => 0x3E,
-        Key::T => 0x2D,
-        Key::U => 0x0B,
-        Key::V => 0x10,
-        Key::W => 0x2E,
-        Key::X => 0x16,
-        Key::Y => 0x2B,
-        Key::Z => 0x17,
+        HostKey::A => 0x3F,
+        HostKey::B => 0x15,
+        HostKey::C => 0x12,
+        HostKey::D => 0x3A,
+        HostKey::E => 0x2A,
+        HostKey::F => 0x38,
+        HostKey::G => 0x3D,
+        HostKey::H => 0x39,
+        HostKey::I => 0x0D,
+        HostKey::J => 0x01,
+        HostKey::K => 0x05,
+        HostKey::L => 0x00,
+        HostKey::M => 0x25,
+        HostKey::N => 0x23,
+        HostKey::O => 0x08,
+        HostKey::P => 0x0A,
+        HostKey::Q => 0x2F,
+        HostKey::R => 0x28,
+        HostKey::S => 0x3E,
+        HostKey::T => 0x2D,
+        HostKey::U => 0x0B,
+        HostKey::V => 0x10,
+        HostKey::W => 0x2E,
+        HostKey::X => 0x16,
+        HostKey::Y => 0x2B,
+        HostKey::Z => 0x17,
         _ => return None,
     })
 }
@@ -145,45 +145,45 @@ const fn letter_code(key: Key) -> Option<u8> {
 /// Maps a digit or punctuation key of a US keyboard to the Atari `KBCODE` values of its
 /// two characters: (without host Shift, with host Shift). The values come from the key
 /// legends of REQ-523 (the same values as `keyboard::ascii_to_kbcode`, REQ-524).
-const fn character_codes(key: Key) -> Option<(Option<u8>, Option<u8>)> {
+const fn character_codes(key: HostKey) -> Option<(Option<u8>, Option<u8>)> {
     Some(match key {
-        Key::Key1 => (Some(0x1F), Some(0x5F)),       // 1 !
-        Key::Key2 => (Some(0x1E), Some(0x75)),       // 2 @
-        Key::Key3 => (Some(0x1A), Some(0x5A)),       // 3 #
-        Key::Key4 => (Some(0x18), Some(0x58)),       // 4 $
-        Key::Key5 => (Some(0x1D), Some(0x5D)),       // 5 %
-        Key::Key6 => (Some(0x1B), Some(0x47)),       // 6 ^
-        Key::Key7 => (Some(0x33), Some(0x5B)),       // 7 &
-        Key::Key8 => (Some(0x35), Some(0x07)),       // 8 *
-        Key::Key9 => (Some(0x30), Some(0x70)),       // 9 (
-        Key::Key0 => (Some(0x32), Some(0x72)),       // 0 )
-        Key::Minus => (Some(0x0E), Some(0x4E)),      // - _
-        Key::Equal => (Some(0x0F), Some(0x06)),      // = +
-        Key::LeftBracket => (Some(0x60), None),      // [ {
-        Key::RightBracket => (Some(0x62), None),     // ] }
-        Key::Backslash => (Some(0x46), Some(0x4F)),  // \ |
-        Key::Semicolon => (Some(0x02), Some(0x42)),  // ; :
-        Key::Apostrophe => (Some(0x73), Some(0x5E)), // ' "
-        Key::Comma => (Some(0x20), Some(0x36)),      // , <
-        Key::Period => (Some(0x22), Some(0x37)),     // . >
-        Key::Slash => (Some(0x26), Some(0x66)),      // / ?
-        Key::Backquote => (None, None),              // ` ~
+        HostKey::Key1 => (Some(0x1F), Some(0x5F)),       // 1 !
+        HostKey::Key2 => (Some(0x1E), Some(0x75)),       // 2 @
+        HostKey::Key3 => (Some(0x1A), Some(0x5A)),       // 3 #
+        HostKey::Key4 => (Some(0x18), Some(0x58)),       // 4 $
+        HostKey::Key5 => (Some(0x1D), Some(0x5D)),       // 5 %
+        HostKey::Key6 => (Some(0x1B), Some(0x47)),       // 6 ^
+        HostKey::Key7 => (Some(0x33), Some(0x5B)),       // 7 &
+        HostKey::Key8 => (Some(0x35), Some(0x07)),       // 8 *
+        HostKey::Key9 => (Some(0x30), Some(0x70)),       // 9 (
+        HostKey::Key0 => (Some(0x32), Some(0x72)),       // 0 )
+        HostKey::Minus => (Some(0x0E), Some(0x4E)),      // - _
+        HostKey::Equal => (Some(0x0F), Some(0x06)),      // = +
+        HostKey::LeftBracket => (Some(0x60), None),      // [ {
+        HostKey::RightBracket => (Some(0x62), None),     // ] }
+        HostKey::Backslash => (Some(0x46), Some(0x4F)),  // \ |
+        HostKey::Semicolon => (Some(0x02), Some(0x42)),  // ; :
+        HostKey::Apostrophe => (Some(0x73), Some(0x5E)), // ' "
+        HostKey::Comma => (Some(0x20), Some(0x36)),      // , <
+        HostKey::Period => (Some(0x22), Some(0x37)),     // . >
+        HostKey::Slash => (Some(0x26), Some(0x66)),      // / ?
+        HostKey::Backquote => (None, None),              // ` ~
         _ => return None,
     })
 }
 
 /// Maps a key that is not a character key and whose Atari SHIFT state follows the host
 /// Shift keys to its Atari key code.
-const fn special_code(key: Key) -> Option<u8> {
+const fn special_code(key: HostKey) -> Option<u8> {
     Some(match key {
-        Key::Space => code::SPACE,
-        Key::Enter => RETURN,
-        Key::Backspace => code::BACK_SPACE,
-        Key::Tab => code::TAB,
-        Key::Escape => code::ESC,
-        Key::CapsLock => code::CAPS,
-        Key::F1 => code::INVERSE,
-        Key::F6 => code::HELP,
+        HostKey::Space => code::SPACE,
+        HostKey::Enter => RETURN,
+        HostKey::Backspace => code::BACK_SPACE,
+        HostKey::Tab => code::TAB,
+        HostKey::Escape => code::ESC,
+        HostKey::CapsLock => code::CAPS,
+        HostKey::F1 => code::INVERSE,
+        HostKey::F6 => code::HELP,
         _ => return None,
     })
 }
@@ -192,34 +192,34 @@ const fn special_code(key: Key) -> Option<u8> {
 /// mapping"). `mods` gives the host modifier keys that are down. Returns `None` for a host
 /// key without an action.
 #[must_use]
-pub const fn map_key(key: Key, mods: Modifiers) -> Option<Action> {
+pub const fn map_key(key: HostKey, mods: Modifiers) -> Option<Action> {
     if let Some(code) = letter_code(key) {
         return Some(Action::Key(shifted(code, mods.shift)));
     }
     if let Some((plain, with_shift)) = character_codes(key) {
         return character(plain, with_shift, mods.shift);
     }
-    if matches!(key, Key::Escape) && mods.command {
+    if matches!(key, HostKey::Escape) && mods.command {
         return Some(Action::Quit);
     }
     if let Some(code) = special_code(key) {
         return Some(Action::Key(shifted(code, mods.shift)));
     }
     Some(match key {
-        Key::LeftShift | Key::RightShift => Action::Shift,
-        Key::LeftCtrl | Key::RightCtrl => Action::Control,
-        Key::F2 => Action::Console(ConsoleKey::Start),
-        Key::F3 => Action::Console(ConsoleKey::Select),
-        Key::F4 => Action::Console(ConsoleKey::Option),
-        Key::F5 => Action::Reset,
-        Key::F7 => Action::Break,
-        Key::F9 => Action::Pause,
-        Key::F10 => Action::ColdReset,
-        Key::Up => Action::Joystick(Stick::Up),
-        Key::Down => Action::Joystick(Stick::Down),
-        Key::Left => Action::Joystick(Stick::Left),
-        Key::Right => Action::Joystick(Stick::Right),
-        Key::LeftAlt => Action::Joystick(Stick::Fire),
+        HostKey::LeftShift | HostKey::RightShift => Action::Shift,
+        HostKey::LeftCtrl | HostKey::RightCtrl => Action::Control,
+        HostKey::F2 => Action::Console(ConsoleKey::Start),
+        HostKey::F3 => Action::Console(ConsoleKey::Select),
+        HostKey::F4 => Action::Console(ConsoleKey::Option),
+        HostKey::F5 => Action::Reset,
+        HostKey::F7 => Action::Break,
+        HostKey::F9 => Action::Pause,
+        HostKey::F10 => Action::ColdReset,
+        HostKey::Up => Action::Joystick(Stick::Up),
+        HostKey::Down => Action::Joystick(Stick::Down),
+        HostKey::Left => Action::Joystick(Stick::Left),
+        HostKey::Right => Action::Joystick(Stick::Right),
+        HostKey::LeftAlt => Action::Joystick(Stick::Fire),
         _ => return None,
     })
 }
@@ -260,14 +260,14 @@ impl InputState {
     /// two Atari keys are down, a key that went down in this frame wins, so that fast
     /// typing with overlapping keys gives each key.
     #[must_use]
-    pub fn from_keys(keys: &[Key], previous: &Self) -> Self {
+    pub fn from_keys(keys: &[HostKey], previous: &Self) -> Self {
         let mods = Modifiers {
             shift: keys
                 .iter()
-                .any(|k| matches!(k, Key::LeftShift | Key::RightShift)),
+                .any(|k| matches!(k, HostKey::LeftShift | HostKey::RightShift)),
             command: keys
                 .iter()
-                .any(|k| matches!(k, Key::LeftSuper | Key::RightSuper)),
+                .any(|k| matches!(k, HostKey::LeftSuper | HostKey::RightSuper)),
         };
         let mut state = Self {
             shift: mods.shift,
@@ -319,7 +319,7 @@ impl InputState {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, ConsoleKey, InputState, Key, Modifiers, Stick, map_key};
+    use super::{Action, ConsoleKey, HostKey, InputState, Modifiers, Stick, map_key};
     use atari_core::JoystickState;
     use atari_core::keyboard::{CONTROL, RETURN, SHIFT};
 
@@ -400,185 +400,185 @@ mod tests {
     ];
 
     /// All host keys that the map can see.
-    const HOST_KEYS: [Key; 106] = [
-        Key::Key0,
-        Key::Key1,
-        Key::Key2,
-        Key::Key3,
-        Key::Key4,
-        Key::Key5,
-        Key::Key6,
-        Key::Key7,
-        Key::Key8,
-        Key::Key9,
-        Key::A,
-        Key::B,
-        Key::C,
-        Key::D,
-        Key::E,
-        Key::F,
-        Key::G,
-        Key::H,
-        Key::I,
-        Key::J,
-        Key::K,
-        Key::L,
-        Key::M,
-        Key::N,
-        Key::O,
-        Key::P,
-        Key::Q,
-        Key::R,
-        Key::S,
-        Key::T,
-        Key::U,
-        Key::V,
-        Key::W,
-        Key::X,
-        Key::Y,
-        Key::Z,
-        Key::F1,
-        Key::F2,
-        Key::F3,
-        Key::F4,
-        Key::F5,
-        Key::F6,
-        Key::F7,
-        Key::F8,
-        Key::F9,
-        Key::F10,
-        Key::F11,
-        Key::F12,
-        Key::F13,
-        Key::F14,
-        Key::F15,
-        Key::Down,
-        Key::Left,
-        Key::Right,
-        Key::Up,
-        Key::Apostrophe,
-        Key::Backquote,
-        Key::Backslash,
-        Key::Comma,
-        Key::Equal,
-        Key::LeftBracket,
-        Key::Minus,
-        Key::Period,
-        Key::RightBracket,
-        Key::Semicolon,
-        Key::Slash,
-        Key::Backspace,
-        Key::Delete,
-        Key::End,
-        Key::Enter,
-        Key::Escape,
-        Key::Home,
-        Key::Insert,
-        Key::Menu,
-        Key::PageDown,
-        Key::PageUp,
-        Key::Pause,
-        Key::Space,
-        Key::Tab,
-        Key::NumLock,
-        Key::CapsLock,
-        Key::ScrollLock,
-        Key::LeftShift,
-        Key::RightShift,
-        Key::LeftCtrl,
-        Key::RightCtrl,
-        Key::NumPad0,
-        Key::NumPad1,
-        Key::NumPad2,
-        Key::NumPad3,
-        Key::NumPad4,
-        Key::NumPad5,
-        Key::NumPad6,
-        Key::NumPad7,
-        Key::NumPad8,
-        Key::NumPad9,
-        Key::NumPadDot,
-        Key::NumPadSlash,
-        Key::NumPadAsterisk,
-        Key::NumPadMinus,
-        Key::NumPadPlus,
-        Key::NumPadEnter,
-        Key::LeftAlt,
-        Key::RightAlt,
-        Key::LeftSuper,
-        Key::RightSuper,
+    const HOST_KEYS: [HostKey; 106] = [
+        HostKey::Key0,
+        HostKey::Key1,
+        HostKey::Key2,
+        HostKey::Key3,
+        HostKey::Key4,
+        HostKey::Key5,
+        HostKey::Key6,
+        HostKey::Key7,
+        HostKey::Key8,
+        HostKey::Key9,
+        HostKey::A,
+        HostKey::B,
+        HostKey::C,
+        HostKey::D,
+        HostKey::E,
+        HostKey::F,
+        HostKey::G,
+        HostKey::H,
+        HostKey::I,
+        HostKey::J,
+        HostKey::K,
+        HostKey::L,
+        HostKey::M,
+        HostKey::N,
+        HostKey::O,
+        HostKey::P,
+        HostKey::Q,
+        HostKey::R,
+        HostKey::S,
+        HostKey::T,
+        HostKey::U,
+        HostKey::V,
+        HostKey::W,
+        HostKey::X,
+        HostKey::Y,
+        HostKey::Z,
+        HostKey::F1,
+        HostKey::F2,
+        HostKey::F3,
+        HostKey::F4,
+        HostKey::F5,
+        HostKey::F6,
+        HostKey::F7,
+        HostKey::F8,
+        HostKey::F9,
+        HostKey::F10,
+        HostKey::F11,
+        HostKey::F12,
+        HostKey::F13,
+        HostKey::F14,
+        HostKey::F15,
+        HostKey::Down,
+        HostKey::Left,
+        HostKey::Right,
+        HostKey::Up,
+        HostKey::Apostrophe,
+        HostKey::Backquote,
+        HostKey::Backslash,
+        HostKey::Comma,
+        HostKey::Equal,
+        HostKey::LeftBracket,
+        HostKey::Minus,
+        HostKey::Period,
+        HostKey::RightBracket,
+        HostKey::Semicolon,
+        HostKey::Slash,
+        HostKey::Backspace,
+        HostKey::Delete,
+        HostKey::End,
+        HostKey::Enter,
+        HostKey::Escape,
+        HostKey::Home,
+        HostKey::Insert,
+        HostKey::Menu,
+        HostKey::PageDown,
+        HostKey::PageUp,
+        HostKey::Pause,
+        HostKey::Space,
+        HostKey::Tab,
+        HostKey::NumLock,
+        HostKey::CapsLock,
+        HostKey::ScrollLock,
+        HostKey::LeftShift,
+        HostKey::RightShift,
+        HostKey::LeftCtrl,
+        HostKey::RightCtrl,
+        HostKey::NumPad0,
+        HostKey::NumPad1,
+        HostKey::NumPad2,
+        HostKey::NumPad3,
+        HostKey::NumPad4,
+        HostKey::NumPad5,
+        HostKey::NumPad6,
+        HostKey::NumPad7,
+        HostKey::NumPad8,
+        HostKey::NumPad9,
+        HostKey::NumPadDot,
+        HostKey::NumPadSlash,
+        HostKey::NumPadAsterisk,
+        HostKey::NumPadMinus,
+        HostKey::NumPadPlus,
+        HostKey::NumPadEnter,
+        HostKey::LeftAlt,
+        HostKey::RightAlt,
+        HostKey::LeftSuper,
+        HostKey::RightSuper,
     ];
 
     /// Table row "Letters, digits, punctuation": the host key, the host modifiers, the
     /// character of a US host keyboard and the Atari `KBCODE` of the same character
     /// (REQ-524, with SHIFT where the Atari key needs it).
-    const CHARACTERS: [(Key, Modifiers, char, u8); 66] = [
-        (Key::A, NONE, 'a', 0x3F),
-        (Key::B, NONE, 'b', 0x15),
-        (Key::C, NONE, 'c', 0x12),
-        (Key::D, NONE, 'd', 0x3A),
-        (Key::E, NONE, 'e', 0x2A),
-        (Key::F, NONE, 'f', 0x38),
-        (Key::G, NONE, 'g', 0x3D),
-        (Key::H, NONE, 'h', 0x39),
-        (Key::I, NONE, 'i', 0x0D),
-        (Key::J, NONE, 'j', 0x01),
-        (Key::K, NONE, 'k', 0x05),
-        (Key::L, NONE, 'l', 0x00),
-        (Key::M, NONE, 'm', 0x25),
-        (Key::N, NONE, 'n', 0x23),
-        (Key::O, NONE, 'o', 0x08),
-        (Key::P, NONE, 'p', 0x0A),
-        (Key::Q, NONE, 'q', 0x2F),
-        (Key::R, NONE, 'r', 0x28),
-        (Key::S, NONE, 's', 0x3E),
-        (Key::T, NONE, 't', 0x2D),
-        (Key::U, NONE, 'u', 0x0B),
-        (Key::V, NONE, 'v', 0x10),
-        (Key::W, NONE, 'w', 0x2E),
-        (Key::X, NONE, 'x', 0x16),
-        (Key::Y, NONE, 'y', 0x2B),
-        (Key::Z, NONE, 'z', 0x17),
-        (Key::Key1, NONE, '1', 0x1F),
-        (Key::Key2, NONE, '2', 0x1E),
-        (Key::Key3, NONE, '3', 0x1A),
-        (Key::Key4, NONE, '4', 0x18),
-        (Key::Key5, NONE, '5', 0x1D),
-        (Key::Key6, NONE, '6', 0x1B),
-        (Key::Key7, NONE, '7', 0x33),
-        (Key::Key8, NONE, '8', 0x35),
-        (Key::Key9, NONE, '9', 0x30),
-        (Key::Key0, NONE, '0', 0x32),
-        (Key::Key1, SHIFTED, '!', 0x5F),
-        (Key::Key2, SHIFTED, '@', 0x75),
-        (Key::Key3, SHIFTED, '#', 0x5A),
-        (Key::Key4, SHIFTED, '$', 0x58),
-        (Key::Key5, SHIFTED, '%', 0x5D),
-        (Key::Key6, SHIFTED, '^', 0x47),
-        (Key::Key7, SHIFTED, '&', 0x5B),
-        (Key::Key8, SHIFTED, '*', 0x07),
-        (Key::Key9, SHIFTED, '(', 0x70),
-        (Key::Key0, SHIFTED, ')', 0x72),
-        (Key::Minus, NONE, '-', 0x0E),
-        (Key::Minus, SHIFTED, '_', 0x4E),
-        (Key::Equal, NONE, '=', 0x0F),
-        (Key::Equal, SHIFTED, '+', 0x06),
-        (Key::LeftBracket, NONE, '[', 0x60),
-        (Key::RightBracket, NONE, ']', 0x62),
-        (Key::Backslash, NONE, '\\', 0x46),
-        (Key::Backslash, SHIFTED, '|', 0x4F),
-        (Key::Semicolon, NONE, ';', 0x02),
-        (Key::Semicolon, SHIFTED, ':', 0x42),
-        (Key::Apostrophe, NONE, '\'', 0x73),
-        (Key::Apostrophe, SHIFTED, '"', 0x5E),
-        (Key::Comma, NONE, ',', 0x20),
-        (Key::Comma, SHIFTED, '<', 0x36),
-        (Key::Period, NONE, '.', 0x22),
-        (Key::Period, SHIFTED, '>', 0x37),
-        (Key::Slash, NONE, '/', 0x26),
-        (Key::Slash, SHIFTED, '?', 0x66),
-        (Key::Space, NONE, ' ', 0x21),
-        (Key::A, SHIFTED, 'A', 0x7F),
+    const CHARACTERS: [(HostKey, Modifiers, char, u8); 66] = [
+        (HostKey::A, NONE, 'a', 0x3F),
+        (HostKey::B, NONE, 'b', 0x15),
+        (HostKey::C, NONE, 'c', 0x12),
+        (HostKey::D, NONE, 'd', 0x3A),
+        (HostKey::E, NONE, 'e', 0x2A),
+        (HostKey::F, NONE, 'f', 0x38),
+        (HostKey::G, NONE, 'g', 0x3D),
+        (HostKey::H, NONE, 'h', 0x39),
+        (HostKey::I, NONE, 'i', 0x0D),
+        (HostKey::J, NONE, 'j', 0x01),
+        (HostKey::K, NONE, 'k', 0x05),
+        (HostKey::L, NONE, 'l', 0x00),
+        (HostKey::M, NONE, 'm', 0x25),
+        (HostKey::N, NONE, 'n', 0x23),
+        (HostKey::O, NONE, 'o', 0x08),
+        (HostKey::P, NONE, 'p', 0x0A),
+        (HostKey::Q, NONE, 'q', 0x2F),
+        (HostKey::R, NONE, 'r', 0x28),
+        (HostKey::S, NONE, 's', 0x3E),
+        (HostKey::T, NONE, 't', 0x2D),
+        (HostKey::U, NONE, 'u', 0x0B),
+        (HostKey::V, NONE, 'v', 0x10),
+        (HostKey::W, NONE, 'w', 0x2E),
+        (HostKey::X, NONE, 'x', 0x16),
+        (HostKey::Y, NONE, 'y', 0x2B),
+        (HostKey::Z, NONE, 'z', 0x17),
+        (HostKey::Key1, NONE, '1', 0x1F),
+        (HostKey::Key2, NONE, '2', 0x1E),
+        (HostKey::Key3, NONE, '3', 0x1A),
+        (HostKey::Key4, NONE, '4', 0x18),
+        (HostKey::Key5, NONE, '5', 0x1D),
+        (HostKey::Key6, NONE, '6', 0x1B),
+        (HostKey::Key7, NONE, '7', 0x33),
+        (HostKey::Key8, NONE, '8', 0x35),
+        (HostKey::Key9, NONE, '9', 0x30),
+        (HostKey::Key0, NONE, '0', 0x32),
+        (HostKey::Key1, SHIFTED, '!', 0x5F),
+        (HostKey::Key2, SHIFTED, '@', 0x75),
+        (HostKey::Key3, SHIFTED, '#', 0x5A),
+        (HostKey::Key4, SHIFTED, '$', 0x58),
+        (HostKey::Key5, SHIFTED, '%', 0x5D),
+        (HostKey::Key6, SHIFTED, '^', 0x47),
+        (HostKey::Key7, SHIFTED, '&', 0x5B),
+        (HostKey::Key8, SHIFTED, '*', 0x07),
+        (HostKey::Key9, SHIFTED, '(', 0x70),
+        (HostKey::Key0, SHIFTED, ')', 0x72),
+        (HostKey::Minus, NONE, '-', 0x0E),
+        (HostKey::Minus, SHIFTED, '_', 0x4E),
+        (HostKey::Equal, NONE, '=', 0x0F),
+        (HostKey::Equal, SHIFTED, '+', 0x06),
+        (HostKey::LeftBracket, NONE, '[', 0x60),
+        (HostKey::RightBracket, NONE, ']', 0x62),
+        (HostKey::Backslash, NONE, '\\', 0x46),
+        (HostKey::Backslash, SHIFTED, '|', 0x4F),
+        (HostKey::Semicolon, NONE, ';', 0x02),
+        (HostKey::Semicolon, SHIFTED, ':', 0x42),
+        (HostKey::Apostrophe, NONE, '\'', 0x73),
+        (HostKey::Apostrophe, SHIFTED, '"', 0x5E),
+        (HostKey::Comma, NONE, ',', 0x20),
+        (HostKey::Comma, SHIFTED, '<', 0x36),
+        (HostKey::Period, NONE, '.', 0x22),
+        (HostKey::Period, SHIFTED, '>', 0x37),
+        (HostKey::Slash, NONE, '/', 0x26),
+        (HostKey::Slash, SHIFTED, '?', 0x66),
+        (HostKey::Space, NONE, ' ', 0x21),
+        (HostKey::A, SHIFTED, 'A', 0x7F),
     ];
 
     /// Each row of the key table in `docs/design/architecture.md` gives its Atari key.
@@ -595,50 +595,50 @@ mod tests {
             );
         }
         for (key, mods) in [
-            (Key::LeftBracket, SHIFTED),
-            (Key::RightBracket, SHIFTED),
-            (Key::Backquote, NONE),
-            (Key::Backquote, SHIFTED),
+            (HostKey::LeftBracket, SHIFTED),
+            (HostKey::RightBracket, SHIFTED),
+            (HostKey::Backquote, NONE),
+            (HostKey::Backquote, SHIFTED),
         ] {
             assert_eq!(map_key(key, mods), None, "{key:?} has no Atari legend");
         }
 
-        let rows: [(Key, Action); 23] = [
-            (Key::Enter, Action::Key(RETURN)),
-            (Key::Backspace, Action::Key(0x34)),
-            (Key::Tab, Action::Key(0x2C)),
-            (Key::Escape, Action::Key(0x1C)),
-            (Key::LeftShift, Action::Shift),
-            (Key::RightShift, Action::Shift),
-            (Key::LeftCtrl, Action::Control),
-            (Key::RightCtrl, Action::Control),
-            (Key::CapsLock, Action::Key(0x3C)),
-            (Key::F1, Action::Key(0x27)),
-            (Key::F2, Action::Console(ConsoleKey::Start)),
-            (Key::F3, Action::Console(ConsoleKey::Select)),
-            (Key::F4, Action::Console(ConsoleKey::Option)),
-            (Key::F5, Action::Reset),
-            (Key::F6, Action::Key(0x11)),
-            (Key::F7, Action::Break),
-            (Key::F9, Action::Pause),
-            (Key::F10, Action::ColdReset),
-            (Key::Up, Action::Joystick(Stick::Up)),
-            (Key::Down, Action::Joystick(Stick::Down)),
-            (Key::Left, Action::Joystick(Stick::Left)),
-            (Key::Right, Action::Joystick(Stick::Right)),
-            (Key::LeftAlt, Action::Joystick(Stick::Fire)),
+        let rows: [(HostKey, Action); 23] = [
+            (HostKey::Enter, Action::Key(RETURN)),
+            (HostKey::Backspace, Action::Key(0x34)),
+            (HostKey::Tab, Action::Key(0x2C)),
+            (HostKey::Escape, Action::Key(0x1C)),
+            (HostKey::LeftShift, Action::Shift),
+            (HostKey::RightShift, Action::Shift),
+            (HostKey::LeftCtrl, Action::Control),
+            (HostKey::RightCtrl, Action::Control),
+            (HostKey::CapsLock, Action::Key(0x3C)),
+            (HostKey::F1, Action::Key(0x27)),
+            (HostKey::F2, Action::Console(ConsoleKey::Start)),
+            (HostKey::F3, Action::Console(ConsoleKey::Select)),
+            (HostKey::F4, Action::Console(ConsoleKey::Option)),
+            (HostKey::F5, Action::Reset),
+            (HostKey::F6, Action::Key(0x11)),
+            (HostKey::F7, Action::Break),
+            (HostKey::F9, Action::Pause),
+            (HostKey::F10, Action::ColdReset),
+            (HostKey::Up, Action::Joystick(Stick::Up)),
+            (HostKey::Down, Action::Joystick(Stick::Down)),
+            (HostKey::Left, Action::Joystick(Stick::Left)),
+            (HostKey::Right, Action::Joystick(Stick::Right)),
+            (HostKey::LeftAlt, Action::Joystick(Stick::Fire)),
         ];
         for (key, action) in rows {
             assert_eq!(map_key(key, NONE), Some(action), "{key:?}");
         }
         assert_eq!(
-            map_key(Key::Escape, COMMAND),
+            map_key(HostKey::Escape, COMMAND),
             Some(Action::Quit),
             "Command + Escape"
         );
         // The non-character keys keep the host Shift state (for example Shift + DELETE).
         assert_eq!(
-            map_key(Key::Backspace, SHIFTED),
+            map_key(HostKey::Backspace, SHIFTED),
             Some(Action::Key(0x34 | SHIFT)),
             "Shift + Backspace"
         );
@@ -692,15 +692,15 @@ mod tests {
     #[test]
     fn joystick_keys() {
         for (key, stick) in [
-            (Key::Up, Stick::Up),
-            (Key::Down, Stick::Down),
-            (Key::Left, Stick::Left),
-            (Key::Right, Stick::Right),
-            (Key::LeftAlt, Stick::Fire),
+            (HostKey::Up, Stick::Up),
+            (HostKey::Down, Stick::Down),
+            (HostKey::Left, Stick::Left),
+            (HostKey::Right, Stick::Right),
+            (HostKey::LeftAlt, Stick::Fire),
         ] {
             assert_eq!(map_key(key, NONE), Some(Action::Joystick(stick)), "{key:?}");
         }
-        let state = InputState::from_keys(&[Key::Up, Key::Left], &InputState::default());
+        let state = InputState::from_keys(&[HostKey::Up, HostKey::Left], &InputState::default());
         assert_eq!(
             state.joystick,
             JoystickState {
@@ -711,7 +711,7 @@ mod tests {
             "Up and Left held"
         );
         let state = InputState::from_keys(
-            &[Key::Down, Key::Right, Key::LeftAlt],
+            &[HostKey::Down, HostKey::Right, HostKey::LeftAlt],
             &InputState::default(),
         );
         assert_eq!(
@@ -732,43 +732,43 @@ mod tests {
     /// Verifies REQ-017
     #[test]
     fn control_keys() {
-        assert_eq!(map_key(Key::F9, NONE), Some(Action::Pause), "F9");
-        assert_eq!(map_key(Key::F10, NONE), Some(Action::ColdReset), "F10");
+        assert_eq!(map_key(HostKey::F9, NONE), Some(Action::Pause), "F9");
+        assert_eq!(map_key(HostKey::F10, NONE), Some(Action::ColdReset), "F10");
         assert_eq!(
-            map_key(Key::Escape, COMMAND),
+            map_key(HostKey::Escape, COMMAND),
             Some(Action::Quit),
             "Command + Escape"
         );
         assert_eq!(
-            map_key(Key::Escape, NONE),
+            map_key(HostKey::Escape, NONE),
             Some(Action::Key(0x1C)),
             "Escape alone is ESC"
         );
         let none = InputState::default();
         for (keys, expected) in [
             (
-                vec![Key::F9],
+                vec![HostKey::F9],
                 InputState {
                     pause: true,
                     ..InputState::default()
                 },
             ),
             (
-                vec![Key::F10],
+                vec![HostKey::F10],
                 InputState {
                     cold_reset: true,
                     ..InputState::default()
                 },
             ),
             (
-                vec![Key::RightSuper, Key::Escape],
+                vec![HostKey::RightSuper, HostKey::Escape],
                 InputState {
                     quit: true,
                     ..InputState::default()
                 },
             ),
             (
-                vec![Key::F5, Key::F7],
+                vec![HostKey::F5, HostKey::F7],
                 InputState {
                     reset: true,
                     break_key: true,
@@ -783,15 +783,15 @@ mod tests {
     #[test]
     fn modifiers_reach_the_key_code() {
         let none = InputState::default();
-        let state = InputState::from_keys(&[Key::LeftCtrl, Key::Comma], &none);
+        let state = InputState::from_keys(&[HostKey::LeftCtrl, HostKey::Comma], &none);
         assert_eq!(state.key, Some(0x20 | CONTROL), "Control + ,");
         assert!(state.control, "control");
-        let state = InputState::from_keys(&[Key::RightShift, Key::A], &none);
+        let state = InputState::from_keys(&[HostKey::RightShift, HostKey::A], &none);
         assert_eq!(state.key, Some(0x3F | SHIFT), "Shift + A");
         assert!(state.shift, "shift");
-        let state = InputState::from_keys(&[Key::LeftShift, Key::Comma], &none);
+        let state = InputState::from_keys(&[HostKey::LeftShift, HostKey::Comma], &none);
         assert_eq!(state.key, Some(0x36), "Shift + , types the unshifted < key");
-        let state = InputState::from_keys(&[Key::F2, Key::F3, Key::F4], &none);
+        let state = InputState::from_keys(&[HostKey::F2, HostKey::F3, HostKey::F4], &none);
         assert!(
             state.console.start && state.console.select && state.console.option,
             "console keys"
@@ -800,21 +800,21 @@ mod tests {
 
     #[test]
     fn newest_key_wins() {
-        let a = InputState::from_keys(&[Key::A], &InputState::default());
+        let a = InputState::from_keys(&[HostKey::A], &InputState::default());
         assert_eq!(a.key, Some(0x3F), "A");
-        let ab = InputState::from_keys(&[Key::A, Key::B], &a);
+        let ab = InputState::from_keys(&[HostKey::A, HostKey::B], &a);
         assert_eq!(ab.key, Some(0x15), "B went down after A");
-        let ab2 = InputState::from_keys(&[Key::A, Key::B], &ab);
+        let ab2 = InputState::from_keys(&[HostKey::A, HostKey::B], &ab);
         assert_eq!(ab2.key, Some(0x15), "B stays while both are held");
-        let a2 = InputState::from_keys(&[Key::A], &ab2);
+        let a2 = InputState::from_keys(&[HostKey::A], &ab2);
         assert_eq!(a2.key, Some(0x3F), "A again after B goes up");
-        let both = InputState::from_keys(&[Key::A, Key::B], &InputState::default());
+        let both = InputState::from_keys(&[HostKey::A, HostKey::B], &InputState::default());
         assert_eq!(both.key, Some(0x15), "two new keys: the last one");
         let held = InputState {
             held: vec![0x3F, 0x15],
             ..InputState::default()
         };
-        let first = InputState::from_keys(&[Key::A, Key::B], &held);
+        let first = InputState::from_keys(&[HostKey::A, HostKey::B], &held);
         assert_eq!(
             first.key,
             Some(0x3F),

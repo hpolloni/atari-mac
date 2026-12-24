@@ -69,7 +69,7 @@ pub enum FrontendError {
         source: io::Error,
     },
     /// The window cannot be opened or updated.
-    Window(minifb::Error),
+    Window(String),
     /// Standard output cannot be written.
     Output(io::Error),
 }
@@ -144,14 +144,14 @@ impl Error for FrontendError {
             Self::Usage(_)
             | Self::Unsupported(_)
             | Self::BasCharacter { .. }
-            | Self::BasicNotStarted { .. } => None,
+            | Self::BasicNotStarted { .. }
+            | Self::Window(_) => None,
             Self::Read { source, .. } | Self::Trace { source, .. } | Self::Output(source) => {
                 Some(source)
             }
             Self::Rom { error, .. } => Some(error),
             Self::Media { error, .. } => Some(error),
             Self::Screenshot { source, .. } => Some(source),
-            Self::Window(error) => Some(error),
         }
     }
 }
@@ -243,11 +243,7 @@ mod tests {
                 "BASIC did not start: no Ready prompt after 600 frames",
                 1,
             ),
-            (
-                FrontendError::Window(minifb::Error::WindowCreate("no".to_owned())),
-                "window: ",
-                1,
-            ),
+            (FrontendError::Window("no".to_owned()), "window: no", 1),
             (
                 FrontendError::Output(io::Error::other("closed")),
                 "standard output: closed",
@@ -266,6 +262,7 @@ mod tests {
                     | FrontendError::Unsupported(_)
                     | FrontendError::BasCharacter { .. }
                     | FrontendError::BasicNotStarted { .. }
+                    | FrontendError::Window(_)
             );
             assert_eq!(error.source().is_some(), has_source, "source of {error}");
         }

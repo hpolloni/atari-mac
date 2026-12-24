@@ -1,13 +1,12 @@
-//! The `minifb` window loop (REQ-008).
+//! The SDL2 window loop (REQ-008).
 //!
 //! The loop only moves data between the window and [`Frontend`]. All logic is in
 //! [`crate::frontend`] and [`crate::keymap`], where unit tests reach it.
 //!
 //! The frames run on an emulation thread, and the window runs on the main thread (macOS
-//! needs the window on the main thread). A window update waits for the display, and macOS
-//! can stop it for up to 1 s. On its own thread, the
-//! emulation keeps the frame rate (REQ-007) and gives the audio samples in time (REQ-011)
-//! while the window waits.
+//! needs the window on the main thread). A window present waits for the display. On its own
+//! thread, the emulation keeps the frame rate (REQ-007) and gives the audio samples in time
+//! (REQ-011) while the window waits.
 
 use std::io::{self, Write as _};
 use std::panic;
@@ -16,12 +15,18 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use minifb::{Key, Window, WindowOptions};
+use sdl2::event::{Event, WindowEvent};
+use sdl2::hint;
+use sdl2::pixels::{Color, PixelFormatEnum};
+use sdl2::render::{CanvasBuilder, Texture, WindowCanvas};
+use sdl2::video::WindowBuilder;
+use sdl2::{EventPump, Sdl};
 
 use crate::audio::{AudioOutput, AudioSink};
 use crate::cli::Options;
 use crate::error::FrontendError;
 use crate::frontend::{Flow, FrameAudio as _, Frontend, Pacing, after_step, render, window_size};
+use crate::host_key::HostKey;
 use crate::stats::{Counters, FrameStats, Motor, Stats};
 
 /// The time that the window loop waits when it has no new frame to show.
@@ -31,7 +36,7 @@ const IDLE: Duration = Duration::from_millis(2);
 #[derive(Debug, Default)]
 struct Shared {
     /// The host keys that are down, from the window.
-    keys: Mutex<Vec<Key>>,
+    keys: Mutex<Vec<HostKey>>,
     /// The last frame to show (frame buffer color bytes), when it is new.
     frame: Mutex<Option<Vec<u8>>>,
     /// The window is closed or failed: the emulation thread stops.
@@ -43,6 +48,112 @@ struct Shared {
 /// Locks `mutex`. The data stays valid when the other thread panics.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The host input that the window received (REQ-009).
+#[derive(Debug, Default)]
+struct Input {
+    /// The host keys that are down.
+    keys: Vec<HostKey>,
+}
+
+impl Input {
+    /// Applies one SDL2 `event`. Returns `true` when the window must close.
+    ///
+    /// Controller events stay ignored until the game controller decision of OI-059
+    /// (REQ-010, `docs/design/sdl2-migration.md`).
+    fn handle(&mut self, event: &Event) -> bool {
+        match event {
+            Event::Quit { .. }
+            | Event::Window {
+                win_event: WindowEvent::Close,
+                ..
+            } => true,
+            Event::Window {
+                win_event: WindowEvent::FocusLost,
+                ..
+            } => {
+                self.keys.clear();
+                false
+            }
+            Event::KeyDown {
+                scancode,
+                repeat: false,
+                ..
+            } => {
+                if let Some(key) = (*scancode).and_then(HostKey::from_scancode)
+                    && !self.keys.contains(&key)
+                {
+                    self.keys.push(key);
+                }
+                false
+            }
+            Event::KeyUp { scancode, .. } => {
+                if let Some(key) = (*scancode).and_then(HostKey::from_scancode) {
+                    self.keys.retain(|held| held != &key);
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Opens the SDL2 window and its canvas. The canvas has no vsync: the pacer sets the frame
+/// rate (REQ-007).
+fn open_canvas(
+    sdl: &Sdl,
+    title: &str,
+    width: u32,
+    height: u32,
+) -> Result<WindowCanvas, FrontendError> {
+    let video = sdl.video().map_err(FrontendError::Window)?;
+    let _hint = hint::set("SDL_RENDER_SCALE_QUALITY", "nearest");
+    let window = WindowBuilder::new(&video, title, width, height)
+        .allow_highdpi()
+        .build()
+        .map_err(|error| FrontendError::Window(error.to_string()))?;
+    CanvasBuilder::new(window)
+        .build()
+        .map_err(|error| FrontendError::Window(error.to_string()))
+}
+
+/// Applies the SDL2 events that are ready. Returns `true` when the window must close.
+fn process_events(event_pump: &mut EventPump, input: &mut Input) -> bool {
+    for event in event_pump.poll_iter() {
+        if input.handle(&event) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Updates `texture` with `rgb`, copies it to `canvas`, and presents the canvas. Gives the
+/// SDL2 message on an error.
+fn show_frame(
+    canvas: &mut WindowCanvas,
+    texture: &mut Texture<'_>,
+    rgb: &[u8],
+    stride: usize,
+) -> Result<(), FrontendError> {
+    texture
+        .update(None, rgb, stride)
+        .map_err(|error| FrontendError::Window(error.to_string()))?;
+    canvas
+        .copy(texture, None, None)
+        .map_err(FrontendError::Window)?;
+    canvas.present();
+    Ok(())
+}
+
+/// Converts `0x00RRGGBB` pixels to RGB24 bytes in `out` (REQ-008).
+fn rgb24(pixels: &[u32], out: &mut Vec<u8>) {
+    out.clear();
+    out.reserve(pixels.len() * 3);
+    for &pixel in pixels {
+        let [_, r, g, b] = pixel.to_be_bytes();
+        out.extend_from_slice(&[r, g, b]);
+    }
 }
 
 /// Shows the machine in a window until the user quits or `options.frames` frames have run.
@@ -77,53 +188,51 @@ pub fn run(
         ..
     } = *options;
     let (width, height) = window_size(scale);
-    let mut window = Window::new(title, width, height, WindowOptions::default())
-        .map_err(FrontendError::Window)?;
-    // The pacer sets the frame rate, not minifb.
-    window.set_target_fps(0);
+    let width_u32 = u32::try_from(width).unwrap_or(u32::MAX);
+    let height_u32 = u32::try_from(height).unwrap_or(u32::MAX);
+    let sdl = sdl2::init().map_err(FrontendError::Window)?;
+    let mut event_pump = sdl.event_pump().map_err(FrontendError::Window)?;
+    let mut canvas = open_canvas(&sdl, title, width_u32, height_u32)?;
+    let texture_creator = canvas.texture_creator();
+    let mut texture = texture_creator
+        .create_texture_streaming(PixelFormatEnum::RGB24, width_u32, height_u32)
+        .map_err(|error| FrontendError::Window(error.to_string()))?;
+    let stride = width * 3;
+    let mut rgb = vec![0_u8; height * stride];
+    canvas.set_draw_color(Color::BLACK);
+    canvas.clear();
+    canvas.present();
     let standard = frontend.machine().standard();
     let mut buffer = Vec::with_capacity(width * height);
-    // Show the window before the first frame: the first update takes much longer.
-    render(
-        frontend.machine().frame(),
-        standard,
-        filters,
-        scale,
-        &mut buffer,
-    );
-    window
-        .update_with_buffer(&buffer, width, height)
-        .map_err(FrontendError::Window)?;
     let shared = Shared::default();
-    *lock(&shared.keys) = window.get_keys();
     let sink = audio.sink();
     thread::scope(|scope| {
         let emulation = scope.spawn(|| emulate(frontend, &shared, &sink, frames, stats));
+        let mut input = Input::default();
         let mut shown = Ok(());
-        while window.is_open() && !emulation.is_finished() {
-            let frame = lock(&shared.frame).take();
-            shown = if let Some(frame) = frame {
-                render(&frame, standard, filters, scale, &mut buffer);
-                let update = window.update_with_buffer(&buffer, width, height);
-                if update.is_ok() {
-                    let _shown = shared.shown.fetch_add(1, Ordering::Relaxed);
-                }
-                update
-            } else {
-                window.update();
-                thread::sleep(IDLE);
-                Ok(())
-            };
-            if shown.is_err() {
+        while !emulation.is_finished() {
+            if process_events(&mut event_pump, &mut input) {
                 break;
             }
-            *lock(&shared.keys) = window.get_keys();
+            lock(&shared.keys).clone_from(&input.keys);
+            let frame = lock(&shared.frame).take();
+            if let Some(frame) = frame {
+                render(&frame, standard, filters, scale, &mut buffer);
+                rgb24(&buffer, &mut rgb);
+                if let Err(error) = show_frame(&mut canvas, &mut texture, &rgb, stride) {
+                    shown = Err(error);
+                    break;
+                }
+                let _shown = shared.shown.fetch_add(1, Ordering::Relaxed);
+            } else {
+                thread::sleep(IDLE);
+            }
         }
         shared.stop.store(true, Ordering::Relaxed);
         let elapsed = emulation
             .join()
             .unwrap_or_else(|panic| panic::resume_unwind(panic))?;
-        shown.map_err(FrontendError::Window)?;
+        shown?;
         Ok(elapsed)
     })
 }
@@ -189,4 +298,19 @@ fn emulate(
         thread::sleep(after.wait);
     }
     Ok(start.elapsed())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rgb24;
+
+    /// Verifies REQ-008
+    #[test]
+    fn rgb24_encodes_red_green_blue() {
+        let mut out = vec![9_u8; 5];
+        rgb24(&[0x00FF_0000, 0x0000_FF00, 0x0000_00FF], &mut out);
+        assert_eq!(out, [255, 0, 0, 0, 255, 0, 0, 0, 255], "RGB24 bytes");
+        rgb24(&[0x0012_3456], &mut out);
+        assert_eq!(out, [0x12, 0x34, 0x56], "one pixel replaces the old bytes");
+    }
 }

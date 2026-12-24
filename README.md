@@ -115,9 +115,13 @@ from a PDF reference on your computer.
 
 The toolchain is pinned in `rust-toolchain.toml`. `rustup` installs it automatically.
 
+The frontend uses SDL2 for the window, the keyboard and the game controller input, and
+`cpal` for sound.
+
 One-time setup:
 
 ```sh
+brew install sdl2 pkg-config  # SDL2 development files for the frontend
 make tools      # installs cargo-deny, cargo-hack, cargo-llvm-cov, cargo-machete, cargo-mutants,
                 # cargo-nextest, taplo, typos
 make hooks      # enables the pre-commit hook in .githooks/

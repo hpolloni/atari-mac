@@ -1,3 +1,7 @@
+# Duplicates from the non-macOS dependencies of `cpal` (Android and WASM) are in Cargo.lock
+# but are not built on macOS. `cargo-deny` checks the real targets only.
+allowed-duplicate-crates = ["jni-sys", "syn", "thiserror", "thiserror-impl"]
+
 # Tests may unwrap/expect/panic/print; production code may not.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
