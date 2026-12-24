@@ -4,7 +4,7 @@
 
 This document gives the crate structure, the data flow between the chips, the scheduling
 model, the frontend, and the logging and the statistics. It covers REQ-001 to REQ-019, REQ-040 to
-REQ-042 and REQ-080 to REQ-085. The chip designs are in the other documents in this directory.
+REQ-042, REQ-080 to REQ-085 and REQ-098 to REQ-099. The chip designs are in the other documents in this directory.
 
 ## Crates
 
@@ -206,7 +206,7 @@ channel of the stream gets the same mono sample.
   `audio: 48000 Hz, 2 channels, 480512 samples, 0 underruns, 0 dropped`, or
   `audio: off (<reason>)` without a stream.
 
-### Key mapping (REQ-009, REQ-010, REQ-017)
+### Default key mapping (REQ-009, REQ-010, REQ-017)
 
 | Host key | Atari key |
 | --- | --- |
@@ -228,6 +228,88 @@ channel of the stream gets the same mono sample.
 | Arrow keys | Joystick 1 directions |
 | Left Alt (Option) | Joystick 1 trigger |
 | Command + Escape | Quit |
+
+A key map file replaces selected host keys of this table (REQ-098, REQ-099).
+
+### Key map file (REQ-098, REQ-099)
+
+`--keymap <file>` sets `Options::keymap: Option<PathBuf>`. `USAGE` and the README options
+table list the option as `--keymap <file>       Map host keys to Atari keyboard and
+joystick actions`. A second `--keymap` replaces the first, so `Options::keymap` holds the
+last path. The frontend reads no default file. The `--bas` typing and the automatic RETURN
+of `--cas` press the Atari keys directly and are not changed by a key map.
+
+The frontend calls `keymap::load` after the command line is parsed and before
+`load_machine`, so a bad map stops the start before a machine, window or audio stream
+exists. A file that cannot be read gives `FrontendError::Read`. A file that is not UTF-8 or
+has a line error gives `FrontendError::KeyMap { path, line: Option<usize>, message }`. The
+display text is `<path>: <message>` or `<path>: line <line>: <message>`, and the exit
+status is 2. The frontend reads the file once and keeps the `KeyMap` for the run.
+
+The module `keymap` is split into `src/keymap/mod.rs` (the public types and input
+application), `src/keymap/default.rs` (the default table and `map_key` of REQ-009, REQ-010
+and REQ-017) and `src/keymap/file.rs` (the parser and the name tables), so that the parser
+stays below the complexity limits of REQ-058 and REQ-059.
+
+File format:
+
+- The text is UTF-8. Lines end with LF or CR LF, and the last line can have no line break.
+- A line whose first non-space character is `#`, or a line with only spaces, has no
+  binding.
+- A binding is `<host-key> = <target>`. The parser splits at the first `=`, removes spaces
+  around the two names, and ignores a `#` after the target and the text after it. A line
+  without `=` is a syntax error. An empty host key or target is a syntax error.
+- Names are compared as ASCII without case. A host key name is the name of a non-modifier
+  `minifb::Key`: `Key0` to `Key9` are written `0` to `9`, and each other key uses its variant
+  name (`A`, `F2`, `Enter`, `Comma`, `LeftBracket`, `NumPad0`, ...). `Unknown`, `Count`,
+  `LeftShift`, `RightShift`, `LeftCtrl`, `RightCtrl`, `LeftSuper` and `RightSuper` have no
+  host key name. These six modifier names give a host modifier error, not an unknown name.
+- A target name is one of the 54 names in `keyboard::KEYS` (REQ-523), `SHIFT`, `CONTROL`,
+  `BREAK`, `JOYSTICK UP`, `JOYSTICK DOWN`, `JOYSTICK LEFT`, `JOYSTICK RIGHT`,
+  `JOYSTICK FIRE` or `NONE`. `START`, `SELECT`, `OPTION`, `RESET`, `PAUSE`, `COLD RESET` and
+  `QUIT` are rejected with a "not remappable" error. Other tokens are unknown targets.
+- A host key binds once. A second binding for the same host key is an error at the second
+  line. Different host keys can bind to the same target.
+- A line error has the line number from 1 and one of these messages: `expected <host-key> =
+  <target>`, `unknown host key <name>`, `unknown target <name>`, `<name> is not a host key`,
+  `<name> is not remappable`, or `duplicate host key <name>`. `<name>` is the token as
+  written in the file.
+
+`KeyMap` holds a map from `minifb::Key` to `Binding`. `Binding` is `Action(Action)` for a
+target in the allowed set or `None` for the target `NONE`. The default map is not copied
+into this map. `KeyMap::parse(text)` returns a `KeyMap` or a `MapError` with the line and
+message. `KeyMap::binding(key)` returns the binding of a host key if the file has one.
+`keymap::load(path)` reads the file and makes the frontend error.
+
+Input (REQ-099). `InputState::from_keys` stays the default call of REQ-009, REQ-010 and
+REQ-017. `InputState::from_keys_with(map, keys, previous)` takes a `KeyMap`; `Frontend`
+keeps the map that the start loaded and passes it at each host key update. The input rule
+is:
+
+1. The frontend finds the host modifiers that are down: Shift from LeftShift and
+   RightShift, Control from LeftCtrl and RightCtrl, and Command from LeftSuper and
+   RightSuper. It also sets the frame Shift flag when a down host key has a binding to
+   `SHIFT`, and the frame Control flag when a down host key has a binding to `CONTROL`.
+2. Command + Escape gives Quit before the map. While both are down, Escape gives Quit and
+   not its binding.
+3. For each down host key, a binding replaces the default action:
+   - `NONE` gives no action.
+   - An Atari key gives its 6-bit key code. The frame Shift flag adds `SHIFT`, and the frame
+     Control flag adds `CONTROL`.
+   - `SHIFT` or `CONTROL` changes only the frame flags of step 1.
+   - `BREAK` sets the BREAK line.
+   - A joystick target sets that switch of joystick 1 and ignores the Shift and Control
+     flags.
+4. A down host key without a binding uses `map_key` with the frame Shift and Command flags.
+   So a host key bound to `SHIFT` shifts an unbound character key in the same frame. The
+   default table maps punctuation by character (host Shift + `,` gives the Atari `<` key);
+   a bound Atari key is physical and gets the `SHIFT` bit (a bound `,` with host Shift gives
+   the Atari `,` key with `SHIFT`).
+5. The rule of the last newly pressed Atari key does not change.
+
+The emulated machine receives only the resulting inputs. The key map is not part of the
+machine, the core or the save state format. A change to the file after startup has no
+effect.
 
 ### Display filters (REQ-019)
 
@@ -937,6 +1019,8 @@ file error.
 | REQ-010 | `src/keymap.rs` unit test `joystick_keys` |
 | REQ-017 | `src/keymap.rs` unit test `control_keys` |
 | REQ-017 | `src/frontend.rs` unit test `pause_stops_frames` |
+| REQ-098 | `src/keymap.rs` unit tests `keymap_defaults_without_file` (1), `keymap_parses_bindings_and_comments` (2, 3), `keymap_override_replaces_default` (4), `keymap_none_removes_action` (4), `keymap_rejects_duplicate_host_key` (4, 6), `keymap_rejects_fixed_names` (5), `keymap_rejects_unknown_and_bad_lines` (3, 6), `keymap_names_cover_keys_and_targets` (3); `tests/cli.rs` `keymap_option_loads_file` (1, 7), `keymap_bad_file_stops_startup` (6), `keymap_help_lists_option` (7), `keymap_repeated_option_uses_last` (8) |
+| REQ-099 | `src/keymap.rs` unit tests `keymap_shift_control_apply_to_key_target` (1), `keymap_modifier_targets_affect_other_keys` (2), `keymap_joystick_ignores_modifiers` (3), `keymap_override_removes_fixed_default` (4), `keymap_unmapped_keys_keep_behavior` (5); `tests/cli.rs` `keymap_does_not_change_unpressed_run` (6) |
 | REQ-014 | `crates/harness/tests/boot.rs` `emulation_is_deterministic`; clippy `disallowed-methods`; `pokey.rs` `portable_audio_samples` (3, fixed checksums and sample counts at both rates and mixer settings); `audio.rs` `one_minus_exp_neg_accuracy_and_saturation` |
 | REQ-016 | `crates/harness/tests/robustness.rs` `random_files_do_not_panic`, `random_programs_do_not_panic` |
 | REQ-018 | `crates/harness/tests/boot.rs` `save_state_round_trip`; `crates/atari-core/src/state.rs` unit test `values_round_trip`; `crates/harness/tests/media.rs` `save_state_after_disk_write` (2) |
