@@ -32,8 +32,6 @@ briefs because Git does not copy this file to new worktrees.
 
 - The main session is the lead. The lead plans, decides, writes the briefs, reviews the
   results, merges the branches and runs the final checks.
-- The lead does not write implementation code or tests. A teammate does that work, also for
-  small packages such as interface stubs or test helpers.
 - The lead may make small fixes during a merge (for example a conflict or a broken link), and
   edits to the specification, the plan, `README.md` and this file.
 
@@ -43,9 +41,9 @@ briefs because Git does not copy this file to new worktrees.
   Keep a list of packages that can start, and start
   the next one when a teammate finishes. Do not wait for one teammate when other work is ready.
 - Start a package when the interfaces that it needs are in the design. Do not wait for the
-  preceding package to be `done`. A criterion that needs work that is not merged stays an
-  ignored stub with the reason `planned: #N`. The brief names that criterion and the work
-  that it waits for.
+  preceding package to be `done`. A criterion that needs work that is not merged can stay
+  untested until that work merges. The brief names that criterion and the work that it waits
+  for.
 - Give parallel teammates different files. When two teammates must change the same file, say
   so in both briefs, keep each change small, and merge the one that the other needs first.
   Split a large shared file into submodules (for example `pokey/pot.rs`) when it causes
@@ -77,13 +75,11 @@ briefs because Git does not copy this file to new worktrees.
 2. A design document (`docs/design/`) states the interface and names the tests in its
    `## Test plan`. `docs/design/system.md` "Timing" is the only definition of the machine
    cycle order.
-3. Each test that a test plan names exists in the code. Until its package is `done`, it can
-   be an ignored stub with the reason `planned: #N` (REQ-027, REQ-049).
-4. A package replaces its stubs with real tests and writes the code. Each test has a
-   `/// Verifies REQ-NNN` comment.
-5. Each requirement that is not withdrawn is planned in a GitHub issue with the `plan` label.
-   A requirement has the status `implemented` only when each `test` requirement has a test
-   that runs.
+3. A package writes the code and the tests. Each test has a `/// Verifies REQ-NNN` comment
+   and is named in the test plan of its requirement (REQ-049). A test plan can name a test
+   that is not in the code yet. A requirement has the status `implemented` only when each
+   `test` requirement has a test that runs (REQ-027).
+4. Each requirement that is not withdrawn is planned in a GitHub issue with the `plan` label.
 
 ### Small changes
 

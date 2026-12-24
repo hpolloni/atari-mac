@@ -1,10 +1,10 @@
 //! Requirement traceability (REQ-027).
 //!
 //! The rules are the `trace` gate of `atari_harness::spec` (`docs/design/spec-gates.md`).
-//! Each requirement with the verification method `test` must have tests that name it in a
-//! `/// Verifies REQ-NNN` documentation comment on a `#[test]` function. When the work
-//! requirement has the status `implemented`, at least one of these tests must run. A test must not name a requirement that does not exist
-//! or that is withdrawn, and each test that names a requirement must be in its test plan
+//! A `Verifies` comment shall be on a `#[test]` function and shall name an existing
+//! requirement that is not withdrawn. A requirement with the verification method `test`
+//! and the status `implemented` shall have at least one test that runs and names it. Each
+//! test that names a requirement shall be named in the test plan of that requirement
 //! (REQ-049). The full matrix goes to `target/traceability.md`.
 
 use std::fs;

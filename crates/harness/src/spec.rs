@@ -1,4 +1,4 @@
-//! Specification gates and two-way traceability (REQ-027, REQ-043 to REQ-056).
+//! Specification gates and requirement traceability (REQ-027, REQ-043 to REQ-056).
 //!
 //! Design: `docs/design/spec-gates.md`. [`load()`] reads the requirements, the open items,
 //! the evidence records, the test plans of the design documents and the tests in the code. [`check`] runs every gate and gives the violations. The violations in
@@ -281,7 +281,7 @@ pub struct TestRef {
 
 impl TestRef {
     /// True if `test` is this test: the same function, in a file of the module that `file`
-    /// names. An entry without a file matches no test (REQ-049 criterion 4). See
+    /// names. An entry without a file matches no test (REQ-049 criterion 2). See
     /// [`file_matches`].
     #[must_use]
     pub fn matches(&self, test: &CodeTest) -> bool {
@@ -355,9 +355,6 @@ pub struct CodeTest {
     pub is_test: bool,
     /// The function has `#[ignore]`.
     pub ignored: bool,
-    /// The reason of `#[ignore = "reason"]`, if the attribute has one. A planned test has
-    /// the reason `planned: #N` (REQ-027).
-    pub ignore_reason: Option<String>,
     /// The requirements in its `/// Verifies` comment.
     pub verifies: Vec<u16>,
 }

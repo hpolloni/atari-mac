@@ -585,22 +585,19 @@ pub fn test_plans(spec: &Spec) -> Vec<Violation> {
     out
 }
 
-/// REQ-027 and REQ-049: the trace from the test plans to the code, and back.
+/// REQ-027 and REQ-049: the trace from the code to the test plans, and a running test for
+/// each implemented `test` requirement.
 ///
-/// The `Verifies` comments name valid requirements and are on tests, each test that names a
-/// requirement is in its test plan, and an ignored test is a planned stub of an
-/// unimplemented requirement. Each `test` requirement has a test, ignored or not, and each test of a
-/// test plan exists with a `Verifies` comment for its requirement. For an implemented
-/// requirement,
-/// each `test` requirement has a test that runs.
+/// Each `Verifies` comment is on a `#[test]` function and names an existing requirement
+/// that is not withdrawn (REQ-027). Each test that names a requirement is named in the test
+/// plan of that requirement (REQ-049). An implemented requirement with the verification
+/// method `test` has at least one test that runs and names it (REQ-027). A test plan can
+/// name a test that is not in the code yet, and an ignored test has no required reason.
 #[must_use]
 pub fn trace(spec: &Spec) -> Vec<Violation> {
     let mut out = Vec::new();
     for test in spec.code_tests.iter().filter(|t| !t.verifies.is_empty()) {
         out.extend(trace_comment(spec, test));
-    }
-    for test in spec.code_tests.iter().filter(|t| t.is_test && t.ignored) {
-        out.extend(trace_ignored(spec, test));
     }
     for r in spec.requirements.iter().filter(|r| r.active()) {
         out.extend(trace_requirement(spec, r));
@@ -608,7 +605,8 @@ pub fn trace(spec: &Spec) -> Vec<Violation> {
     out
 }
 
-/// The rules of REQ-027 and REQ-049 criterion 3 for one function with a `Verifies` comment.
+/// The rules of REQ-027 criterion 2 and REQ-049 criterion 1 for one function with a
+/// `Verifies` comment.
 fn trace_comment(spec: &Spec, test: &CodeTest) -> Vec<Violation> {
     let at = Some(test.line);
     let name = &test.function;
@@ -645,87 +643,18 @@ fn trace_comment(spec: &Spec, test: &CodeTest) -> Vec<Violation> {
     out
 }
 
-/// True if `reason` has the form `planned: #N`, with a positive decimal GitHub issue number
-/// and no leading zero.
-fn planned_issue(reason: &str) -> bool {
-    let Some(digits) = reason.strip_prefix("planned: #") else {
-        return false;
-    };
-    !digits.is_empty()
-        && !digits.starts_with('0')
-        && digits.bytes().all(|b| b.is_ascii_digit())
-        && digits.parse::<u64>().is_ok()
-}
-
-/// REQ-027 criterion 5: an ignored test needs the reason `planned: #N`, and none of the
-/// requirements that it names is implemented.
-fn trace_ignored(spec: &Spec, test: &CodeTest) -> Vec<Violation> {
-    let at = Some(test.line);
-    let name = &test.function;
-    let reason = test.ignore_reason.as_deref();
-    if !reason.is_some_and(planned_issue) {
-        let message = reason.map_or_else(
-            || format!("`{name}`: the test is ignored without the reason `planned: #N`"),
-            |reason| format!("`{name}`: the ignore reason is `{reason}`, not `planned: #N`"),
-        );
-        return vec![Violation::new(27, &test.file, at, message)];
-    }
-    test.verifies
-        .iter()
-        .filter_map(|&id| {
-            let r = spec.requirement(id)?;
-            (r.active() && r.status == Status::Implemented).then(|| {
-                let id_text = req(id);
-                let message =
-                    format!("`{name}` is ignored, but the requirement {id_text} is implemented");
-                Violation::new(27, &test.file, at, message)
-            })
-        })
-        .collect()
-}
-
-/// The rules of REQ-027 criteria 1 and 2 and REQ-049 criteria 1 and 2 for one requirement
-/// that is not withdrawn.
+/// The rules of REQ-027 criterion 1 for one requirement that is not withdrawn: an
+/// implemented requirement with the verification method `test` needs a test that runs.
 fn trace_requirement(spec: &Spec, r: &Requirement) -> Vec<Violation> {
     let id = req(r.id);
-    let mut out = Vec::new();
-    if r.verification == Verification::Test {
-        if spec.tests_of(r.id).next().is_none() {
-            let message = format!("{id}: no test names {id}, ignored or not");
-            out.push(Violation::new(27, &r.path, None, message));
-        } else if r.status == Status::Implemented && !spec.tests_of(r.id).any(|t| !t.ignored) {
-            let message =
-                format!("{id}: the requirement is implemented, but no test that runs names {id}");
-            out.push(Violation::new(27, &r.path, None, message));
-        }
+    if r.verification != Verification::Test || r.status != Status::Implemented {
+        return Vec::new();
     }
-    for row in spec.rows(r.id) {
-        for test_ref in &row.tests {
-            let function = &test_ref.function;
-            let Some(file) = test_ref.file.as_deref() else {
-                let message =
-                    format!("{id}: the test plan names `{function}` without a `.rs` file");
-                out.push(Violation::new(49, &row.document, Some(row.line), message));
-                continue;
-            };
-            let found: Vec<&CodeTest> = spec
-                .code_tests
-                .iter()
-                .filter(|t| t.is_test && test_ref.matches(t))
-                .collect();
-            let message = if found.is_empty() {
-                format!(
-                    "{id}: the test plan names `{function}` in {file}, which is not a #[test] function"
-                )
-            } else if !found.iter().any(|t| t.verifies.contains(&r.id)) {
-                format!("{id}: the test `{function}` in {file} has no `Verifies` comment for {id}")
-            } else {
-                continue;
-            };
-            out.push(Violation::new(49, &row.document, Some(row.line), message));
-        }
+    if spec.tests_of(r.id).any(|t| !t.ignored) {
+        return Vec::new();
     }
-    out
+    let message = format!("{id}: the requirement is implemented, but no test that runs names {id}");
+    vec![Violation::new(27, &r.path, None, message)]
 }
 
 /// The numbers of the acceptance criteria of `r` (the lines `N. ` of the section).

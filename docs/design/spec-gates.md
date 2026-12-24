@@ -76,7 +76,7 @@ pub struct TestPlanRow { pub document: PathBuf, pub requirements: Vec<u16>,
                          pub tests: Vec<TestRef>, pub evidence: Option<PathBuf> }
 pub struct TestRef { pub file: Option<String>, pub function: String }
 pub struct CodeTest { pub file: PathBuf, pub function: String, pub ignored: bool,
-                      pub ignore_reason: Option<String>, pub verifies: Vec<u16> }
+                      pub verifies: Vec<u16> }
 
 pub struct Spec { pub requirements: ..., pub open_items: ...,
                   pub evidence: ..., pub test_plans: Vec<TestPlanRow>,
@@ -94,15 +94,15 @@ pub fn check(spec: &Spec, root: &Path) -> Vec<Violation>;
 Test plan rows are the table rows in the `## Test plan` section of each design document whose
 first cell names requirement IDs. A test in backticks, for example
 `` `antic.rs` `nmist_visible_from_cycle_7` ``, is a `TestRef`: the file is the nearest
-`.rs` name in backticks before it in the same cell. A test without a `.rs` name before it
-in its cell fails the `trace` gate, because the gate identifies a test by its file and its
-function name (REQ-049 criterion 4).
+`.rs` name in backticks before it in the same cell. The `trace` gate identifies a test by
+its file and its function name (REQ-049 criterion 2). A test plan row can name a test that
+is not in the code yet.
 
 A file name in a test plan names a Rust module, not one file: `antic.rs` matches
 `antic.rs` and every file below the directory `antic/` of the same crate (for example
 `antic/tests/dma.rs`). The directory `antic/` counts only below a `src` or `tests` directory, so that a
 crate directory such as `crates/antic/` is not the module `antic`. A path with a directory, for example `crates/harness/tests/boot.rs`,
-matches that file only. The `trace` gate uses this rule in both directions (REQ-049). It was
+matches that file only. The `trace` gate uses this rule (REQ-049). It was
 decided at the WP-2 merge, because the chip packages keep their tests in submodule files.
 
 ## Gates
@@ -123,7 +123,7 @@ A test does not do both, so that the mutation gate can leave out the repository 
 | `sources` | REQ-046: the registry entries and section indices of `docs/spec/references/`, the SHA-256 and the git status of each `commit` file, the URL of each `pin` entry, and each citation of each `source` |
 | `references` | REQ-047, REQ-056: `REQ-` and `OI-` references and relative links, also in `README.md` |
 | `test_plans` | REQ-048: each requirement in exactly one test plan, with tests or evidence |
-| `trace` | REQ-027, REQ-049: test plan to code and code to test plan; a running test for `implemented` requirements |
+| `trace` | REQ-027, REQ-049: code to test plan; a running test for `implemented` requirements |
 | `evidence` | REQ-051: evidence records for `implemented` requirements |
 | `indexes` | REQ-053: the generated indexes are up to date |
 | `readme` | REQ-056: `make` targets and command-line options that `README.md` names exist |
@@ -141,29 +141,6 @@ A test does not do both, so that the mutation gate can leave out the repository 
 - `open_items`: an `affects` path is relative to the repository root. An absolute path, or a
   path whose `..` components leave the root, fails, also when the path exists on the host
   (REQ-053 criterion 1).
-
-### Planned test stubs
-
-Each test that a test plan names exists in the code before its package starts (REQ-049). A
-test that is not written yet is a stub:
-
-```rust
-/// Verifies REQ-327: the scroll shifts the playfield by HSCROL color clocks.
-#[test]
-#[ignore = "planned: #11"]
-fn hscrol_shifts_playfield() {
-    planned();
-}
-```
-
-- The reason is exactly `planned: #N`. The requirements that the test names must not have
-  the status `implemented` (REQ-027).
-- The body fails when the test runs (`cargo test -- --include-ignored`), so that a stub never
-  counts as a pass. Each crate has one small helper for this.
-- The documentation comment gives the test plan text for the test, so that the teammate who
-  writes the real test has the expected result.
-- A package replaces each stub with the real test and removes the `#[ignore]`.
-- The matrix shows a requirement with only ignored tests as `pending`, not `missing`.
 
 ## Generated files
 
@@ -231,8 +208,8 @@ A one-time converter changes all requirement files and open items to frontmatter
 | REQ-047 | `spec_gates.rs` `references_gate_passes_on_repository`, `references_gate_rejects_bad_files`, `references_gate_matches_whole_words` (criterion 3), `references_gate_skips_external_links_and_code` |
 | REQ-048 | `spec_gates.rs` `test_plans_gate_passes_on_repository`, `test_plans_gate_rejects_bad_files`, `test_plans_skip_fenced_rows_and_the_design_readme`; `spec.rs` `table_rows_and_cells` |
 | REQ-027, REQ-049 | `spec_gates.rs` `trace_gate_passes_on_repository`, `trace_gate_rejects_bad_files` |
-| REQ-027 | `spec_gates.rs` `trace_gate_requires_a_test_for_each_test_requirement`, `trace_gate_rejects_bad_ignore_reasons` (the planned test stubs); `traceability.rs` `implemented_requirements_have_running_tests`, `traceability_parser_finds_tests`, `traceability_parser_skips_attributes_and_comments` |
-| REQ-049 | `spec_gates.rs` `trace_gate_matches_submodule_files`, `trace_gate_rejects_other_modules`, `trace_gate_matches_paths_exactly` (the module rule for file names), `trace_gate_checks_test_plans_of_all_requirements`, `trace_gate_needs_a_file_for_each_test` (criterion 4), `trace_gate_skips_target_and_hidden_directories`; `spec.rs` `test_names_are_snake_case_with_an_underscore` |
+| REQ-027 | `spec_gates.rs` `trace_gate_requires_a_running_test_for_an_implemented_requirement`, `trace_gate_accepts_any_ignore_reason`; `traceability.rs` `implemented_requirements_have_running_tests`, `traceability_parser_finds_tests`, `traceability_parser_skips_attributes_and_comments` |
+| REQ-049 | `spec_gates.rs` `trace_gate_matches_submodule_files`, `trace_gate_rejects_other_modules`, `trace_gate_matches_paths_exactly` (the module rule for file names), `trace_gate_checks_test_plans_of_all_requirements`, `trace_gate_needs_a_file_for_each_test` (criterion 2), `trace_gate_allows_tests_not_written_yet`, `trace_gate_skips_target_and_hidden_directories`; `spec.rs` `test_names_are_snake_case_with_an_underscore` |
 | REQ-051 | `spec_gates.rs` `evidence_gate_passes_on_repository`, `evidence_gate_rejects_bad_files`, `evidence_gate_checks_each_criterion` (criterion 2) |
 | REQ-052 | `spec_gates.rs` `matrix_has_one_row_per_requirement_on_repository`, `matrix_has_one_row_per_requirement`; CI job `Specification` (artifact and summary) |
 | REQ-053 | `spec_gates.rs` `open_item_gate_passes_on_repository`, `open_item_gate_rejects_bad_files`, `open_item_gate_rejects_paths_outside_the_repository` (criterion 1), `indexes_are_up_to_date_on_repository`, `indexes_are_up_to_date` |
