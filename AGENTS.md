@@ -42,18 +42,17 @@ briefs because Git does not copy this file to new worktrees.
 - Aim for three to five teammates when enough independent work is ready and the tool permits it.
   Keep a list of packages that can start, and start
   the next one when a teammate finishes. Do not wait for one teammate when other work is ready.
-- Start a package when the interfaces that it needs are in the design. Do not wait until the
-  slice before it is `done`. A criterion that needs work that is not merged stays an ignored
-  stub with the reason `planned: SLICE-NN`. The brief names that criterion and the work that
-  it waits for.
+- Start a package when the interfaces that it needs are in the design. Do not wait for the
+  preceding package to be `done`. A criterion that needs work that is not merged stays an
+  ignored stub with the reason `planned: #N`. The brief names that criterion and the work
+  that it waits for.
 - Give parallel teammates different files. When two teammates must change the same file, say
   so in both briefs, keep each change small, and merge the one that the other needs first.
   Split a large shared file into submodules (for example `pokey/pot.rs`) when it causes
   conflicts.
 - While teammates run, review and merge the finished branches, edit the specification, and
   write the next briefs.
-- A merge conflict in a generated block (the status block of `README.md`,
-  `docs/spec/requirements/INDEX.md`) needs no review: take either side, then run
+- A merge conflict in a generated index needs no review: take either side, then run
   `cargo run -p atari-harness --bin spec-index`.
 - Collect the open items that block packages, and show them to the user in one batch.
 
@@ -79,19 +78,19 @@ briefs because Git does not copy this file to new worktrees.
    `## Test plan`. `docs/design/system.md` "Timing" is the only definition of the machine
    cycle order.
 3. Each test that a test plan names exists in the code. Until its package is `done`, it can
-   be an ignored stub with the reason `planned: SLICE-NN` (REQ-027, REQ-049).
+   be an ignored stub with the reason `planned: #N` (REQ-027, REQ-049).
 4. A package replaces its stubs with real tests and writes the code. Each test has a
    `/// Verifies REQ-NNN` comment.
-5. Each requirement that is not withdrawn is in one work package of a slice
-   (`docs/plan/SLICE-NN.md`). A package or a slice is `done` only when each `test`
-   requirement has a test that runs.
+5. Each requirement that is not withdrawn is planned in a GitHub issue with the `plan` label.
+   A requirement has the status `implemented` only when each `test` requirement has a test
+   that runs.
 
 ### Small changes
 
 - The full order above is for new features and for hardware behavior.
 - A change that stays inside one existing requirement gets one edit to that requirement, at
   most one new test name in its test plan row, and one agent. It needs no new design
-  section, no new slice and no measurement study.
+  section, no new issue and no measurement study.
 - Ask the user only when the options give different behavior that the user sees. Do not ask
   how to do something that the user already asked for. Pick the obvious way and say so.
 
@@ -99,9 +98,9 @@ briefs because Git does not copy this file to new worktrees.
 
 - `make check` runs every gate (more than 10 minutes). Run `make pre-commit` at minimum
   for each package. `make spec-check` runs the specification gates only.
-- After a change to a requirement, an open item, a slice or `README.md`, run
-  `cargo run -p atari-harness --bin spec-index`. It writes the indexes and the status block
-  of `README.md`, and the gates fail when they are out of date.
+- After a change to a requirement or an open item, run
+  `cargo run -p atari-harness --bin spec-index`. It writes the generated indexes, and the
+  gates fail when they are out of date.
 - `docs/spec/gate-baseline.txt` holds the old violations. It may only become smaller. Remove
   a line when the gate reports it as stale. Do not add lines.
 - An evidence record (`docs/verification/REQ-NNN.md`) is only for `inspection` and

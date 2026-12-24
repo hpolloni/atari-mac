@@ -40,7 +40,7 @@ impl Machine {
     /// same chip calls as [`Machine::run_frame`], so the hook does not change it (REQ-086
     /// criterion 5).
     ///
-    /// The held cycle of `Control::Stop` is planned (SLICE-11); until then a stop does not
+    /// The held cycle of `Control::Stop` is planned (#20); until then a stop does not
     /// hold the machine, and the result is always [`RunEnd::FrameDone`].
     pub fn run_frame_with<H: CpuHook>(&mut self, hook: &mut H) -> RunEnd {
         let target = self.frames + 1;
@@ -89,7 +89,7 @@ impl Machine {
                     regs,
                     bytes: [byte(0), byte(1), byte(2)],
                 };
-                // The held cycle of a stop is planned (SLICE-11).
+                // The held cycle of a stop is planned (#20).
                 let _control = hook.instruction(&start);
             }
             Some(Boundary::Interrupt) => self.sequence_start = Some((at, false)),

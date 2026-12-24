@@ -1,6 +1,6 @@
 # Known violations of the specification gates (docs/design/spec-gates.md).
 #
-# The gates found these violations when they were added (WP-6 of SLICE-01). Each line is one
+# The gates found these violations when they were added (WP-6 of #12). Each line is one
 # violation: the rule (the requirement that states it), the file and the message, without the
 # line number. The gates ignore the violations on this list. A violation that is not on the
 # list fails, and a line that matches no violation fails too: remove the line when the

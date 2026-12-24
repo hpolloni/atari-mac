@@ -8,8 +8,8 @@ use std::process::Command;
 
 use super::load::REFERENCE_DIR;
 use super::{
-    CodeTest, ItemStatus, OPEN_ITEM_INDEX, Outcome, Priority, REQUIREMENT_INDEX, Requirement,
-    Section, SliceStatus, Spec, Status, Storage, Verification, Violation, readme, report, text,
+    CodeTest, ItemStatus, OPEN_ITEM_INDEX, Outcome, REQUIREMENT_INDEX, Requirement, Section, Spec,
+    Status, Storage, Verification, Violation, report, text,
 };
 use crate::sha256;
 
@@ -27,11 +27,11 @@ fn req(id: u16) -> String {
     format!("REQ-{id:03}")
 }
 
-/// REQ-043, REQ-053, REQ-054: the frontmatter keys and values of the requirements, open
-/// items and slices, the `area` values, unique IDs, `depends_on` and its cycles.
+/// REQ-043, REQ-053: the frontmatter keys and values of the requirements and open items,
+/// the `area` values, unique IDs, `depends_on` and its cycles.
 #[must_use]
 pub fn schema(spec: &Spec) -> Vec<Violation> {
-    let mut out = problems(spec, &[43, 53, 54]);
+    let mut out = problems(spec, &[43, 53]);
     let mut seen: BTreeMap<&str, &Path> = BTreeMap::new();
     for r in &spec.requirements {
         if !spec.areas.contains(&r.area) {
@@ -414,12 +414,11 @@ pub fn sources(spec: &Spec, root: &Path) -> Vec<Violation> {
     out
 }
 
-/// The IDs of the files that the references can name: `REQ-NNN`, `OI-NNN` and `SLICE-NN`.
+/// The IDs of the files that the references can name: `REQ-NNN` and `OI-NNN`.
 fn known_ids(spec: &Spec) -> BTreeSet<String> {
     let requirements = spec.requirements.iter().map(|r| req(r.id));
     let items = spec.open_items.iter().map(|i| format!("OI-{:03}", i.id));
-    let slices = spec.slices.iter().map(|s| format!("SLICE-{:02}", s.id));
-    requirements.chain(items).chain(slices).collect()
+    requirements.chain(items).collect()
 }
 
 /// True if a link target is outside the repository or in the same file.
@@ -461,7 +460,7 @@ impl Refs<'_> {
     fn ids(&self, doc: &Path, number: usize, line: &str, record: bool) -> Vec<Violation> {
         let excused = record || says_withdrawn(line);
         let mut out = Vec::new();
-        for prefix in ["REQ-", "OI-", "SLICE-"] {
+        for prefix in ["REQ-", "OI-"] {
             for (_, token) in text::references(line, prefix) {
                 let message = if !self.known.contains(token) {
                     format!("`{token}` names no file")
@@ -489,10 +488,10 @@ impl Refs<'_> {
     }
 }
 
-/// REQ-047, REQ-056: the references to requirements, open items, slices and files resolve,
-/// also in `README.md`.
+/// REQ-047, REQ-056: the references to requirements, open items and files resolve, also
+/// in `README.md`.
 ///
-/// Each `REQ-NNN`, `OI-NNN` and `SLICE-NN` in `docs/` and in `.rs` files names an existing
+/// Each `REQ-NNN` and `OI-NNN` in `docs/` and in `.rs` files names an existing
 /// file, a withdrawn requirement is named only where permitted, and each relative markdown
 /// link in `docs/` and in `README.md` points to an existing file.
 #[must_use]
@@ -589,9 +588,10 @@ pub fn test_plans(spec: &Spec) -> Vec<Violation> {
 /// REQ-027 and REQ-049: the trace from the test plans to the code, and back.
 ///
 /// The `Verifies` comments name valid requirements and are on tests, each test that names a
-/// requirement is in its test plan, and an ignored test is a planned stub of a package that
-/// is not `done`. Each `test` requirement has a test, ignored or not, and each test of a
-/// test plan exists with a `Verifies` comment for its requirement. For a `done` package,
+/// requirement is in its test plan, and an ignored test is a planned stub of an
+/// unimplemented requirement. Each `test` requirement has a test, ignored or not, and each test of a
+/// test plan exists with a `Verifies` comment for its requirement. For an implemented
+/// requirement,
 /// each `test` requirement has a test that runs.
 #[must_use]
 pub fn trace(spec: &Spec) -> Vec<Violation> {
@@ -645,52 +645,43 @@ fn trace_comment(spec: &Spec, test: &CodeTest) -> Vec<Violation> {
     out
 }
 
-/// The slice number of an ignore reason `planned: SLICE-NN`, if the reason has exactly this
-/// form.
-fn planned_slice(reason: &str) -> Option<u16> {
-    let number = reason.strip_prefix("planned: SLICE-")?;
-    if number.len() != 2 || !number.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    number.parse().ok()
+/// True if `reason` has the form `planned: #N`, with a positive decimal GitHub issue number
+/// and no leading zero.
+fn planned_issue(reason: &str) -> bool {
+    let Some(digits) = reason.strip_prefix("planned: #") else {
+        return false;
+    };
+    !digits.is_empty()
+        && !digits.starts_with('0')
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && digits.parse::<u64>().is_ok()
 }
 
-/// REQ-027 criterion 5 for one ignored test: the reason is `planned: SLICE-NN`, the slice
-/// exists and plans each requirement of the test, and no package of these requirements is
-/// `done`.
+/// REQ-027 criterion 5: an ignored test needs the reason `planned: #N`, and none of the
+/// requirements that it names is implemented.
 fn trace_ignored(spec: &Spec, test: &CodeTest) -> Vec<Violation> {
     let at = Some(test.line);
     let name = &test.function;
     let reason = test.ignore_reason.as_deref();
-    let Some(number) = reason.and_then(planned_slice) else {
+    if !reason.is_some_and(planned_issue) {
         let message = reason.map_or_else(
-            || format!("`{name}`: the test is ignored without the reason `planned: SLICE-NN`"),
-            |reason| format!("`{name}`: the ignore reason is `{reason}`, not `planned: SLICE-NN`"),
+            || format!("`{name}`: the test is ignored without the reason `planned: #N`"),
+            |reason| format!("`{name}`: the ignore reason is `{reason}`, not `planned: #N`"),
         );
         return vec![Violation::new(27, &test.file, at, message)];
-    };
-    let slice_id = format!("SLICE-{number:02}");
-    if !spec.slices.iter().any(|s| s.id == number) {
-        let message = format!("`{name}`: the ignore reason names {slice_id}, which does not exist");
-        return vec![Violation::new(27, &test.file, at, message)];
     }
-    let mut out = Vec::new();
-    for &id in &test.verifies {
-        let id_text = req(id);
-        let message = match spec.planned(id) {
-            Some((slice, _)) if slice.id != number => format!(
-                "`{name}` is planned in {slice_id}, but SLICE-{:02} plans {id_text}",
-                slice.id
-            ),
-            None => format!("`{name}` is planned in {slice_id}, but no slice plans {id_text}"),
-            Some(_) if spec.done(id) => {
-                format!("`{name}` is ignored, but the package of {id_text} is done")
-            }
-            Some(_) => continue,
-        };
-        out.push(Violation::new(27, &test.file, at, message));
-    }
-    out
+    test.verifies
+        .iter()
+        .filter_map(|&id| {
+            let r = spec.requirement(id)?;
+            (r.active() && r.status == Status::Implemented).then(|| {
+                let id_text = req(id);
+                let message =
+                    format!("`{name}` is ignored, but the requirement {id_text} is implemented");
+                Violation::new(27, &test.file, at, message)
+            })
+        })
+        .collect()
 }
 
 /// The rules of REQ-027 criteria 1 and 2 and REQ-049 criteria 1 and 2 for one requirement
@@ -702,8 +693,9 @@ fn trace_requirement(spec: &Spec, r: &Requirement) -> Vec<Violation> {
         if spec.tests_of(r.id).next().is_none() {
             let message = format!("{id}: no test names {id}, ignored or not");
             out.push(Violation::new(27, &r.path, None, message));
-        } else if spec.done(r.id) && !spec.tests_of(r.id).any(|t| !t.ignored) {
-            let message = format!("{id}: the package is done, but no test that runs names {id}");
+        } else if r.status == Status::Implemented && !spec.tests_of(r.id).any(|t| !t.ignored) {
+            let message =
+                format!("{id}: the requirement is implemented, but no test that runs names {id}");
             out.push(Violation::new(27, &r.path, None, message));
         }
     }
@@ -736,110 +728,6 @@ fn trace_requirement(spec: &Spec, r: &Requirement) -> Vec<Violation> {
     out
 }
 
-/// REQ-050, REQ-054 and REQ-057: the slices and their packages.
-///
-/// Each requirement that is not withdrawn is in a package, each planned requirement exists
-/// and is in at most one package, a `done` slice has only `done` packages,
-/// `product_complete: true` needs each `must` requirement in a `done` package, and the
-/// status `implemented` agrees with the `done` packages.
-#[must_use]
-pub fn slices(spec: &Spec) -> Vec<Violation> {
-    let mut out = problems(spec, &[50]);
-    let mut owners: BTreeMap<u16, Vec<String>> = BTreeMap::new();
-    for slice in &spec.slices {
-        for package in &slice.packages {
-            let owner = format!("SLICE-{:02} {}", slice.id, package.id);
-            for &id in &package.requirements {
-                if spec.requirement(id).is_none() {
-                    let message = format!("{owner} names {}, which does not exist", req(id));
-                    out.push(Violation::new(54, &slice.path, None, message));
-                }
-                owners.entry(id).or_default().push(owner.clone());
-            }
-            if slice.status == SliceStatus::Done && package.status != SliceStatus::Done {
-                let message = format!(
-                    "the slice is done, but {} is `{}`",
-                    package.id,
-                    package.status.as_str()
-                );
-                out.push(Violation::new(54, &slice.path, None, message));
-            }
-        }
-    }
-    for (id, list) in owners.iter().filter(|(_, list)| list.len() > 1) {
-        let path = spec
-            .slices
-            .iter()
-            .find(|s| s.packages.iter().any(|p| p.requirements.contains(id)))
-            .map_or_else(PathBuf::new, |s| s.path.clone());
-        let message = format!(
-            "{} is in more than one package: {}",
-            req(*id),
-            list.join(", ")
-        );
-        out.push(Violation::new(54, &path, None, message));
-    }
-    for r in spec.requirements.iter().filter(|r| r.active()) {
-        if spec.planned(r.id).is_none() {
-            let message = format!("{} is in no slice", req(r.id));
-            out.push(Violation::new(50, &r.path, None, message));
-        }
-        out.extend(implemented(spec, r));
-    }
-    if spec.product_complete {
-        for r in spec
-            .requirements
-            .iter()
-            .filter(|r| r.active() && r.priority == Priority::Must && !spec.done(r.id))
-        {
-            let place = spec.planned(r.id).map_or_else(
-                || "is in no slice".to_owned(),
-                |(slice, package)| {
-                    format!(
-                        "is in SLICE-{:02} {}, which is not done",
-                        slice.id, package.id
-                    )
-                },
-            );
-            let message = format!(
-                "`product_complete` is true, but {} (`must`) {place}",
-                req(r.id)
-            );
-            out.push(Violation::new(
-                50,
-                Path::new("docs/plan/README.md"),
-                None,
-                message,
-            ));
-        }
-    }
-    out
-}
-
-/// REQ-057: a requirement that is not withdrawn has the status `implemented` when, and only
-/// when, its package or its slice is `done`.
-fn implemented(spec: &Spec, r: &Requirement) -> Option<Violation> {
-    let id = req(r.id);
-    let is_implemented = r.status == Status::Implemented;
-    let message = match spec.planned(r.id) {
-        Some((slice, package)) if spec.done(r.id) && !is_implemented => format!(
-            "{id} is in SLICE-{:02} {}, which is done, but its status is `{}`, not `implemented`",
-            slice.id,
-            package.id,
-            r.status.as_str()
-        ),
-        Some((slice, package)) if !spec.done(r.id) && is_implemented => format!(
-            "{id} has the status `implemented`, but SLICE-{:02} {} is not done",
-            slice.id, package.id
-        ),
-        None if is_implemented => {
-            format!("{id} has the status `implemented`, but it is in no package")
-        }
-        Some(_) | None => return None,
-    };
-    Some(Violation::new(57, &r.path, None, message))
-}
-
 /// The numbers of the acceptance criteria of `r` (the lines `N. ` of the section).
 fn criterion_numbers(r: &Requirement) -> Vec<usize> {
     r.section("Acceptance criteria").map_or_else(Vec::new, |s| {
@@ -851,7 +739,7 @@ fn criterion_numbers(r: &Requirement) -> Vec<usize> {
 }
 
 /// REQ-051: the evidence records are valid, and each `inspection` or `demonstration`
-/// requirement of a `done` package has a record with `result: pass`.
+/// requirement with the status `implemented` has a record with `result: pass`.
 #[must_use]
 pub fn evidence(spec: &Spec) -> Vec<Violation> {
     let mut out = problems(spec, &[51]);
@@ -878,19 +766,21 @@ pub fn evidence(spec: &Spec) -> Vec<Violation> {
             }
         }
     }
-    for r in spec
-        .requirements
-        .iter()
-        .filter(|r| r.active() && r.verification != Verification::Test && spec.done(r.id))
-    {
+    for r in spec.requirements.iter().filter(|r| {
+        r.active() && r.verification != Verification::Test && r.status == Status::Implemented
+    }) {
         let id = req(r.id);
         let record = spec.evidence.iter().find(|e| e.requirement == Some(r.id));
         let message = match record {
             None => {
-                format!("{id}: the package is done, but docs/verification/{id}.md does not exist")
+                format!(
+                    "{id}: the requirement is implemented, but docs/verification/{id}.md does not exist"
+                )
             }
             Some(e) if e.result == Outcome::Fail => {
-                format!("{id}: the package is done, but the evidence record has `result: fail`")
+                format!(
+                    "{id}: the requirement is implemented, but the evidence record has `result: fail`"
+                )
             }
             Some(_) => continue,
         };
@@ -957,8 +847,7 @@ pub fn open_items(spec: &Spec, root: &Path) -> Vec<Violation> {
     out
 }
 
-/// REQ-053, REQ-056: the generated indexes are up to date, and `README.md` has exactly one
-/// status block, which is up to date.
+/// REQ-053: the generated indexes are up to date.
 #[must_use]
 pub fn indexes(spec: &Spec, root: &Path) -> Vec<Violation> {
     let mut out = Vec::new();
@@ -973,6 +862,5 @@ pub fn indexes(spec: &Spec, root: &Path) -> Vec<Violation> {
             out.push(Violation::new(53, Path::new(path), None, message));
         }
     }
-    out.extend(readme::block(spec));
     out
 }

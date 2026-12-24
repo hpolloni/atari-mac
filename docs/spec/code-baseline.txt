@@ -1,6 +1,6 @@
 # Known violations of the code gates (docs/design/code-gates.md, REQ-058, REQ-059).
 #
-# The gates found these functions and files when they were added (WP-1 of SLICE-12). Each line
+# The gates found these functions and files when they were added (WP-1 of #21). Each line
 # is one function or one file, with its value at the time of the line, separated by one space:
 #
 #   complexity <file> <function> <complexity>   a function above complexity 15 (REQ-058)
@@ -28,6 +28,5 @@ lines crates/atari-core/src/cpu/tests.rs 1765
 lines crates/atari-core/src/machine.rs 2425
 lines crates/atari-core/src/pokey.rs 2358
 lines crates/harness/tests/media.rs 2067
-lines crates/harness/tests/spec_gates.rs 1890
 lines src/frontend.rs 2128
 lines tests/cli.rs 2408

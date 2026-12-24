@@ -7,11 +7,9 @@ use std::path::{Path, PathBuf};
 use yaml_rust2::{Yaml, YamlLoader};
 
 use super::{
-    Document, Evidence, ItemStatus, OpenItem, Outcome, Package, Priority, Reference, Requirement,
-    SliceStatus, Spec, SpecError, Status, Storage, TestPlanRow, TestRef, Verification, Violation,
-    code, text,
+    Document, Evidence, ItemStatus, OpenItem, Outcome, Priority, Reference, Requirement, Spec,
+    SpecError, Status, Storage, TestPlanRow, TestRef, Verification, Violation, code, text,
 };
-use crate::spec::Slice;
 
 /// The keys of a requirement frontmatter (REQ-043).
 const REQUIREMENT_KEYS: &[&str] = &[
@@ -27,12 +25,6 @@ const REQUIREMENT_KEYS: &[&str] = &[
 
 /// The keys of an open item frontmatter (REQ-053). `raised` is optional.
 const OPEN_ITEM_KEYS: &[&str] = &["id", "title", "status", "area", "affects"];
-
-/// The keys of a slice frontmatter (REQ-054). `depends_on` is optional.
-const SLICE_KEYS: &[&str] = &["id", "title", "status", "packages"];
-
-/// The keys of a work package (REQ-054). `title` is optional.
-const PACKAGE_KEYS: &[&str] = &["id", "status", "requirements"];
 
 /// The keys of an evidence record (REQ-051).
 const EVIDENCE_KEYS: &[&str] = &["requirement", "date", "commit", "method", "result", "by"];
@@ -411,82 +403,6 @@ fn open_item(root: &Path, path: &Path) -> Result<(OpenItem, Vec<Violation>), Spe
     Ok((item, front.problems))
 }
 
-/// Reads the packages of a slice frontmatter.
-fn packages(front: &mut Front<'_>) -> Vec<Package> {
-    let items = match front.value("packages") {
-        Some(Yaml::Array(items)) => items.clone(),
-        Some(_) => {
-            let line = front.line_of("packages");
-            front.problem(line, "`packages` is not a list");
-            Vec::new()
-        }
-        None => Vec::new(),
-    };
-    let mut out = Vec::new();
-    for item in items {
-        let Yaml::Hash(hash) = item else {
-            let line = front.line_of("packages");
-            front.problem(line, "a package is not a mapping");
-            continue;
-        };
-        let mut package = Front {
-            path: front.path,
-            rule: front.rule,
-            yaml: front.yaml,
-            map: hash
-                .into_iter()
-                .filter_map(|(k, v)| scalar(&k).map(|k| (k, v)))
-                .collect(),
-            problems: Vec::new(),
-        };
-        package.keys(PACKAGE_KEYS, &["title"]);
-        out.push(Package {
-            id: package.string("id"),
-            status: package.keyword("status", SliceStatus::VALUES, SliceStatus::parse),
-            requirements: package.requirement_list("requirements"),
-        });
-        front.problems.extend(package.problems);
-    }
-    out
-}
-
-/// Reads one slice file.
-fn slice(root: &Path, path: &Path) -> Result<(Slice, Vec<Violation>), SpecError> {
-    let text = read(path)?;
-    let rel = relative(root, path);
-    let parts = split(&text);
-    let mut front = Front::parse(&rel, 54, &parts)?;
-    front.keys(SLICE_KEYS, &["depends_on"]);
-    let _id = front.id();
-    let slice = Slice {
-        id: text::parse_id(stem(path), "SLICE-", 2).unwrap_or_default(),
-        title: front.string("title"),
-        status: front.keyword("status", SliceStatus::VALUES, SliceStatus::parse),
-        packages: packages(&mut front),
-        path: rel.clone(),
-    };
-    Ok((slice, front.problems))
-}
-
-/// Reads `product_complete` from `docs/plan/README.md` (REQ-050).
-fn product_complete(root: &Path) -> Result<(bool, Vec<Violation>), SpecError> {
-    let rel = PathBuf::from("docs/plan/README.md");
-    let text = read(&root.join(&rel))?;
-    let parts = split(&text);
-    let mut front = Front::parse(&rel, 50, &parts)?;
-    front.keys(&["product_complete"], &[]);
-    let complete = match front.value("product_complete") {
-        Some(Yaml::Boolean(b)) => *b,
-        Some(_) => {
-            let line = front.line_of("product_complete");
-            front.problem(line, "`product_complete` is not `true` or `false`");
-            false
-        }
-        None => false,
-    };
-    Ok((complete, front.problems))
-}
-
 /// True if `date` has the form `YYYY-MM-DD`.
 fn is_iso_date(date: &str) -> bool {
     let parts: Vec<&str> = date.split('-').collect();
@@ -769,14 +685,6 @@ pub fn load(root: &Path) -> Result<Spec, SpecError> {
         spec.open_items.push(item);
         spec.problems.extend(problems);
     }
-    for path in markdown_files(&root.join("docs/plan"), "SLICE-")? {
-        let (item, problems) = slice(root, &path)?;
-        spec.slices.push(item);
-        spec.problems.extend(problems);
-    }
-    let (complete, problems) = product_complete(root)?;
-    spec.product_complete = complete;
-    spec.problems.extend(problems);
     for path in markdown_files(&root.join("docs/verification"), "")? {
         let (item, problems) = evidence(root, &path)?;
         spec.evidence.push(item);
@@ -838,7 +746,7 @@ mod tests {
     #[test]
     fn frontmatter_problems_have_the_line_in_the_file() {
         let path = Path::new("x.md");
-        let parts = split("---\nid: x\nstatus: y\npackages:\n  - title: t\n---\n");
+        let parts = split("---\nid: x\nstatus: y\nitems:\n  - title: t\n---\n");
         let front = Front::parse(path, 43, &parts).unwrap();
         assert_eq!(front.line_of("status"), Some(3));
         assert_eq!(front.line_of("title"), Some(5));

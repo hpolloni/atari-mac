@@ -4,7 +4,7 @@
 
 The gates that check the Rust code itself, not the specification: the cyclomatic complexity
 limit (REQ-058), the source file length limit (REQ-059), mutation testing of changed code
-(REQ-060) and the property tests of the media parsers (REQ-061). The plan is SLICE-12.
+(REQ-060) and the property tests of the media parsers (REQ-061). The plan is #21.
 
 ## Complexity and file length gates (REQ-058, REQ-059)
 

@@ -319,7 +319,7 @@ Asynchronous receive (REQ-528): while `SKCTL` bit 4 is 1 and the input waits for
 timers 3 and 4 are held: `counter = audf`, no decrement, and no fire. At the falling edge of
 SIO DATA IN, POKEY treats timers 3 and 4 like an `STIMER` write on that cycle.
 
-Order in a tick (SLICE-05 WP-1): the timers first give the fires of the cycle
+Order in a tick (#14 WP-1): the timers first give the fires of the cycle
 (`Timers::take_fires`). Then the two-tone resync runs (REQ-533). Then the reloads and the
 counts of the cycle run (`Timers::advance`, with the hold of timers 3 and 4). So a resync on
 the fire cycle E also stops the counts of timers 1 and 2 on E.
@@ -727,22 +727,22 @@ reaches `SERIN` with `IRQST` bit 5, the SIOV status 1 and the buffer.
     outside this range (panic, clamp or error) is not decided.
 17. WP-5 part 2 (2026-11-19): the code has the test accessor `test_fired()` (the timers that fired
     on the last tick) instead of the `test_fires()` log of "Test accessors". The tests build
-    the fire log from it. SLICE-05 WP-1 added the external serial clock: the output shifts on
+    the fire log from it. #14 WP-1 added the external serial clock: the output shifts on
     a rising edge of SIO CLOCK IN, the input samples on a falling edge. In the external
     output modes, `serial_clock_out` keeps the flip-flop level. At power-on the speaker level is `false`, but the real line is high
     (`CONSOL` = `$00`, HRM 6.11). The machine sends the level only after the first GTIA write.
 18. The REQ-522 system check `break_stops_basic_program`: after BREAK, Altirra BASIC prints
     `Stopped at line 10` and no new prompt. The test then types `PRINT 2+2` to show that the
     program stopped.
-19. SLICE-03 WP-1 (2026-11-20): an `STIMER` write does not cancel a fire whose visible cycle is
+19. #10 WP-1 (2026-11-20): an `STIMER` write does not cancel a fire whose visible cycle is
     before T+4 (HRM 5.3 STIMER preemption). So a timer that ran before the write can still
     fire on T+1 to T+3. The tests of REQ-507 criteria 2 and 4, REQ-508 criterion 2 and
     REQ-510 criterion 5 start the timers so that no fire is scheduled at T.
-21. SLICE-05 WP-1 (2026-11-20): in two-tone mode, the data bit for a timer 1 fire is the
+21. #14 WP-1 (2026-11-20): in two-tone mode, the data bit for a timer 1 fire is the
     output shift register level before the shift of that cycle. A two-tone toggle also
     happens in initialization mode, because only the timers drive it. No requirement
     covers these two cases.
-20. SLICE-04 WP-2 (2026-11-20): HRM 5.9 Polling status says that an input that "dips back
+20. #13 WP-2 (2026-11-20): HRM 5.9 Polling status says that an input that "dips back
     below input threshold during the scan" sets its `ALLPOT` bit to 1 again and its `POTn`
     follows the counter again. The model has no such case: the charge only grows during a
     scan. A `set_pot` call with a higher count during a scan does not set the bit again. No

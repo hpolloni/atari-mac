@@ -5,13 +5,13 @@
 This document tells how the emulator satisfies the requirements of the CPU trace and the
 monitor:
 
-| Requirement | Topic | Slice |
+| Requirement | Topic | Issue |
 | --- | --- | --- |
-| REQ-087 | Disassembler in the core | SLICE-10 WP-1 |
-| REQ-086 | `--trace`: one line for each instruction and each interrupt sequence | SLICE-10 WP-2 |
-| REQ-088 | Monitor: stop, step, frame, go | SLICE-11 WP-1 |
-| REQ-089 | Monitor: breakpoints and watches | SLICE-11 WP-2 |
-| REQ-090 | Monitor: registers, memory, disassembly | SLICE-11 WP-3 |
+| REQ-087 | Disassembler in the core | #19 WP-1 |
+| REQ-086 | `--trace`: one line for each instruction and each interrupt sequence | #19 WP-2 |
+| REQ-088 | Monitor: stop, step, frame, go | #20 WP-1 |
+| REQ-089 | Monitor: breakpoints and watches | #20 WP-2 |
+| REQ-090 | Monitor: registers, memory, disassembly | #20 WP-3 |
 
 The core part is the disassembler (`disasm` module), the hook types (`debug` module) and a
 second run function of the machine that calls a hook (`machine/debug.rs`). The frontend part
@@ -289,9 +289,9 @@ calls. One function, `cycle_with(Option<&mut dyn CpuHook>)`, holds the steps. `r
 and `run_frame` call it with `None`, and `run_frame_with` with the hook. The plain run thus
 has one predictable branch at each hook point and no call. A generic function with `NoHook`
 was the first design, but its two copies of the cycle stopped the inlining of the chip
-functions into the plain loop, and the plain run became about 10 % slower (SLICE-10 WP-2
+functions into the plain loop, and the plain run became about 10 % slower (#19 WP-2
 measurement). REQ-007 applies without change. The teammate measures the
-speed of REQ-007 before and after the change (`docs/plan/SLICE-06.md`, WP-3 baseline).
+speed of REQ-007 before and after the change (issue #15, WP-3 baseline).
 
 In each cycle of the hooked run, after step 4 "the SIOV shortcut" and before `cpu.tick`:
 

@@ -1,8 +1,7 @@
-//! Specification gates and two-way traceability (REQ-027, REQ-043 to REQ-057).
+//! Specification gates and two-way traceability (REQ-027, REQ-043 to REQ-056).
 //!
-//! Design: `docs/design/spec-gates.md`. [`load()`] reads the requirements, the open items, the
-//! slices, the evidence records, the test plans of the design documents and the tests in
-//! the code. [`check`] runs every gate and gives the violations. The violations in
+//! Design: `docs/design/spec-gates.md`. [`load()`] reads the requirements, the open items,
+//! the evidence records, the test plans of the design documents and the tests in the code. [`check`] runs every gate and gives the violations. The violations in
 //! `docs/spec/gate-baseline.txt` are known: [`Baseline`] removes them from a result.
 
 mod code;
@@ -19,11 +18,11 @@ use std::path::{Path, PathBuf};
 
 pub use code::tests_in;
 pub use gates::{
-    evidence, indexes, open_items, references, schema, slices, sources, structure, test_plans,
-    trace, vague_words,
+    evidence, indexes, open_items, references, schema, sources, structure, test_plans, trace,
+    vague_words,
 };
 pub use load::load;
-pub use readme::{STATUS_BEGIN, STATUS_END, readme, status_block};
+pub use readme::readme;
 pub use report::{generate, matrix, open_item_index, requirement_index};
 pub use text::requirement_numbers;
 
@@ -83,7 +82,7 @@ keyword_enum! {
         Draft = "draft",
         /// Accepted.
         Accepted = "accepted",
-        /// Implemented: the package or the slice of the requirement is `done` (REQ-057).
+        /// Implemented.
         Implemented = "implemented",
         /// Removed. The file stays, because IDs never change.
         Withdrawn = "withdrawn",
@@ -111,18 +110,6 @@ keyword_enum! {
         Inspection = "inspection",
         /// A person runs the emulator and looks at the result.
         Demonstration = "demonstration",
-    }
-}
-
-keyword_enum! {
-    /// The status of a slice or a work package.
-    SliceStatus {
-        /// Not started.
-        Planned = "planned",
-        /// Started.
-        InProgress = "in-progress",
-        /// Finished. The gates apply their `done` rules.
-        Done = "done",
     }
 }
 
@@ -261,32 +248,6 @@ pub struct OpenItem {
     pub path: PathBuf,
 }
 
-/// One work package of a slice.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Package {
-    /// For example `WP-1`.
-    pub id: String,
-    /// The `status` value.
-    pub status: SliceStatus,
-    /// The requirements of the package.
-    pub requirements: Vec<u16>,
-}
-
-/// One slice (`docs/plan/SLICE-NN.md`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Slice {
-    /// The number in the file name.
-    pub id: u16,
-    /// The `title` value.
-    pub title: String,
-    /// The `status` value.
-    pub status: SliceStatus,
-    /// The work packages.
-    pub packages: Vec<Package>,
-    /// The path relative to the repository root.
-    pub path: PathBuf,
-}
-
 /// One evidence record (`docs/verification/REQ-NNN.md`, REQ-051).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
@@ -395,7 +356,7 @@ pub struct CodeTest {
     /// The function has `#[ignore]`.
     pub ignored: bool,
     /// The reason of `#[ignore = "reason"]`, if the attribute has one. A planned test has
-    /// the reason `planned: SLICE-NN` (REQ-027).
+    /// the reason `planned: #N` (REQ-027).
     pub ignore_reason: Option<String>,
     /// The requirements in its `/// Verifies` comment.
     pub verifies: Vec<u16>,
@@ -417,10 +378,6 @@ pub struct Spec {
     pub requirements: Vec<Requirement>,
     /// The open items, ordered by file name.
     pub open_items: Vec<OpenItem>,
-    /// The slices, ordered by file name.
-    pub slices: Vec<Slice>,
-    /// The `product_complete` value of `docs/plan/README.md`.
-    pub product_complete: bool,
     /// The evidence records.
     pub evidence: Vec<Evidence>,
     /// The test plan rows of all design documents.
@@ -444,26 +401,6 @@ impl Spec {
     #[must_use]
     pub fn requirement(&self, id: u16) -> Option<&Requirement> {
         self.requirements.iter().find(|r| r.id == id)
-    }
-
-    /// The slice and the package that plan the requirement `id`, if any.
-    #[must_use]
-    pub fn planned(&self, id: u16) -> Option<(&Slice, &Package)> {
-        self.slices.iter().find_map(|slice| {
-            slice
-                .packages
-                .iter()
-                .find(|p| p.requirements.contains(&id))
-                .map(|p| (slice, p))
-        })
-    }
-
-    /// True if the package or the slice that plans the requirement `id` is `done`.
-    #[must_use]
-    pub fn done(&self, id: u16) -> bool {
-        self.planned(id).is_some_and(|(slice, package)| {
-            slice.status == SliceStatus::Done || package.status == SliceStatus::Done
-        })
     }
 
     /// The test plan rows that name the requirement `id`.
@@ -500,21 +437,12 @@ pub enum SpecError {
         /// The cause.
         message: String,
     },
-    /// The status markers of `README.md` are missing, duplicated or unclosed (REQ-056).
-    Markers {
-        /// The path.
-        path: PathBuf,
-        /// The cause.
-        message: String,
-    },
 }
 
 impl fmt::Display for SpecError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io { path, message } | Self::Markers { path, message } => {
-                write!(f, "{}: {message}", path.display())
-            }
+            Self::Io { path, message } => write!(f, "{}: {message}", path.display()),
             Self::Yaml {
                 path,
                 line,
@@ -583,7 +511,6 @@ pub fn check(spec: &Spec, root: &Path) -> Vec<Violation> {
     all.extend(references(spec, root));
     all.extend(test_plans(spec));
     all.extend(trace(spec));
-    all.extend(slices(spec));
     all.extend(evidence(spec));
     all.extend(open_items(spec, root));
     all.extend(indexes(spec, root));
@@ -688,4 +615,4 @@ impl Baseline {
 }
 
 /// The rules that the gates check.
-pub const RULES: &[u16] = &[27, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54, 56, 57];
+pub const RULES: &[u16] = &[27, 43, 44, 45, 46, 47, 48, 49, 51, 53, 56];

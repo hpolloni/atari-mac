@@ -208,7 +208,7 @@ fn frame_to_rgb_uses_palette() {
     assert_eq!(rgb[..3], [r, g, b], "first pixel");
 }
 
-// --- Test screens of ANTIC and GTIA modes (SLICE-02, "Done when" 1 and 2) ---------------
+// --- Test screens of ANTIC and GTIA modes (#11, "Done when" 1 and 2) ---------------
 
 /// The address of the display list of a test screen (1K aligned: the display list counter
 /// does not cross a 1K boundary).

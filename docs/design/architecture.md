@@ -470,7 +470,7 @@ cause gets the variant `TurboCause::DiskDrive` ("Frontend records", criterion 6)
 
 ## Logging and statistics
 
-This section is the design of SLICE-09: the machine event log in the core (REQ-084, WP-1),
+This section is the design of issue #18: the machine event log in the core (REQ-084, WP-1),
 the `--log` option (REQ-085, WP-2) and the `--stats` option (REQ-083, WP-2). WP-1 changes
 `crates/atari-core` and adds the test file `crates/harness/tests/event_log.rs`. WP-2 changes
 only the frontend (`src/`, `tests/`, the root `Cargo.toml` and the README options table).
@@ -876,7 +876,7 @@ time with `Frontend::run_frames(1)`, measures each frame as in step 4, and calls
 `Counters::default()` after each frame. Without `--stats`, the loops do not change and make
 no `Stats`.
 
-### Tests of the slice
+### Tests of the feature
 
 The rows for REQ-083 to REQ-085 are in "Test plan" below.
 

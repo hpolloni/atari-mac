@@ -77,8 +77,8 @@ pub struct BusAccess {
 pub enum Control {
     /// The machine runs on.
     Continue,
-    /// The machine holds the cycle before the CPU access (the monitor, SLICE-11). Until the
-    /// held cycle of SLICE-11 exists, the run treats it as `Continue`.
+    /// The machine holds the cycle before the CPU access (the monitor, #20). Until the
+    /// held cycle of #20 exists, the run treats it as `Continue`.
     Stop,
 }
 
@@ -87,14 +87,14 @@ pub enum Control {
 pub enum RunEnd {
     /// ANTIC ended the frame.
     FrameDone,
-    /// The hook stopped the machine (SLICE-11).
+    /// The hook stopped the machine (#20).
     Stopped,
 }
 
 /// The calls of the hooked run (`Machine::run_frame_with`). The default methods do nothing.
 pub trait CpuHook {
     /// Before the opcode fetch of each instruction. `Control::Stop` holds the cycle: the
-    /// machine stops before the CPU access of this cycle (SLICE-11).
+    /// machine stops before the CPU access of this cycle (#20).
     fn instruction(&mut self, _start: &InstructionStart) -> Control {
         Control::Continue
     }

@@ -1,4 +1,4 @@
-//! Specification gates (`docs/design/spec-gates.md`, REQ-043 to REQ-057).
+//! Specification gates (`docs/design/spec-gates.md`, REQ-043 to REQ-056).
 //!
 //! Each gate runs on the real repository, where only the violations of
 //! `docs/spec/gate-baseline.txt` are permitted, and on a small synthetic repository in a
@@ -16,8 +16,8 @@ mod spec_gates {
 
     use atari_harness::data::repo_root;
     use atari_harness::spec::{
-        self, Baseline, MATRIX, OPEN_ITEM_INDEX, README, REQUIREMENT_INDEX, RULES, STATUS_BEGIN,
-        STATUS_END, Spec, SpecError, Status, Storage, Violation,
+        self, Baseline, MATRIX, OPEN_ITEM_INDEX, README, REQUIREMENT_INDEX, RULES, Spec, SpecError,
+        Storage, Violation,
     };
 
     /// A gate as a function of the specification and the repository root.
@@ -94,9 +94,9 @@ mod spec_gates {
     }
 
     impl Fixture {
-        /// A repository that passes all gates: three requirements (the two of the `done`
-        /// package are `implemented`), one open item, one slice with one `done` package, one evidence record, one design document, one test file,
-        /// a README with a status block, a Makefile and the help text in `src/cli.rs`.
+        /// A repository that passes all gates: three requirements (two implemented), one
+        /// open item, one evidence record, one design document, one test file, a README, a
+        /// Makefile and the help text in `src/cli.rs`.
         fn new() -> Self {
             let number = FIXTURES.fetch_add(1, Ordering::Relaxed);
             let name = format!("atari-spec-gates-{}-{number}", process::id());
@@ -156,19 +156,6 @@ mod spec_gates {
                 ),
             );
             self.write(
-                "docs/plan/README.md",
-                "---\nproduct_complete: false\n---\n# Plan\n",
-            );
-            self.write(
-                "docs/plan/SLICE-01.md",
-                &format!(
-                    "---\nid: SLICE-01\ntitle: First slice\nstatus: in-progress\npackages:\n  \
-                     - id: WP-1\n    title: Work\n    status: done\n    requirements: [{one}, {two}]\n  \
-                     - id: WP-2\n    status: planned\n    requirements: [{three}]\n---\n\
-                     # SLICE-01: First slice\n\nSee [the design](../design/demo.md#test-plan).\n"
-                ),
-            );
-            self.write(
                 &format!("docs/verification/{two}.md"),
                 &format!(
                     "---\nrequirement: {two}\ndate: 2026-12-01\ncommit: 0123abc\n\
@@ -189,17 +176,15 @@ mod spec_gates {
                 "crates/demo/tests/demo.rs",
                 &format!(
                     "/// Verifies {one}.\n#[test]\nfn first_test() {{}}\n\n/// Verifies {three}.\n\
-                     #[test]\n#[ignore = \"planned: SLICE-01\"]\nfn third_test() {{}}\n"
+                     #[test]\n#[ignore = \"planned: #20\"]\nfn third_test() {{}}\n"
                 ),
             );
             self.write(
                 README,
-                &format!(
-                    "# Demo\n\nText above.\n\n{STATUS_BEGIN}\n{STATUS_END}\n\nRun `make check` and \
-                     `demo --pal`. See [the plan](docs/plan/README.md) and SLICE-01.\n\n\
-                     ```sh\nmake test   # make no-target is a comment\n\
-                     cargo run --release -- --pal\n```\n"
-                ),
+                "# Demo\n\nText above.\n\nRun `make check` and `demo --pal`. \
+                 See [the specification](docs/spec/README.md).\n\n\
+                 ```sh\nmake test   # make no-target is a comment\n\
+                 cargo run --release -- --pal\n```\n",
             );
             self.write(
                 "Makefile",
@@ -339,11 +324,6 @@ mod spec_gates {
         spec::trace(spec)
     }
 
-    /// The `slices` gate.
-    fn slices(spec: &Spec, _root: &Path) -> Vec<Violation> {
-        spec::slices(spec)
-    }
-
     /// The `evidence` gate.
     fn evidence(spec: &Spec, _root: &Path) -> Vec<Violation> {
         spec::evidence(spec)
@@ -353,13 +333,6 @@ mod spec_gates {
     fn open_items(spec: &Spec, root: &Path) -> Vec<Violation> {
         let mut all = spec::schema(spec);
         all.extend(spec::open_items(spec, root));
-        all
-    }
-
-    /// The `schema` and `slices` gates.
-    fn slice_rules(spec: &Spec, _root: &Path) -> Vec<Violation> {
-        let mut all = spec::schema(spec);
-        all.extend(spec::slices(spec));
         all
     }
 
@@ -865,24 +838,8 @@ mod spec_gates {
             );
         });
         rejects(spec::references, 47, "`OI-002` names no file", |f| {
-            f.replace(
-                design,
-                "# Demo design\n",
-                "# Demo design\n\nSee OI-002 and SLICE-01.\n",
-            );
+            f.replace(design, "# Demo design\n", "# Demo design\n\nSee OI-002.\n");
         });
-        let slice = format!("SLICE-{:02}", 2);
-        rejects(
-            spec::references,
-            47,
-            &format!("`{slice}` names no file"),
-            |f| {
-                f.write(
-                    "crates/demo/src/lib.rs",
-                    &format!("//! Planned in {slice}.\n"),
-                );
-            },
-        );
         rejects(spec::references, 47, "the link `../missing.md`", |f| {
             f.replace(
                 design,
@@ -1018,441 +975,6 @@ mod spec_gates {
         );
     }
 
-    /// Verifies REQ-027 and REQ-049: the trace from the test plans to the code and back passes
-    /// on the repository.
-    #[test]
-    fn trace_gate_passes_on_repository() {
-        repository_passes(trace, &[27, 49]);
-    }
-
-    /// Verifies REQ-027 and REQ-049: bad `Verifies` comments, a test that its test plan does
-    /// not name, and the rules for a `done` package each fail.
-    #[test]
-    fn trace_gate_rejects_bad_files() {
-        fixture_passes();
-        let code = "crates/demo/tests/demo.rs";
-        let design = "docs/design/demo.md";
-        rejects(
-            trace,
-            27,
-            "`helper`: a `Verifies` comment is not on a #[test]",
-            |f| {
-                f.write(
-                    "crates/demo/src/lib.rs",
-                    &format!("//! Lib.\n\n/// Verifies {}.\nfn helper() {{}}\n", req(1)),
-                );
-            },
-        );
-        let missing = format!("names {}, which does not exist", req(999));
-        rejects(trace, 27, &missing, |f| {
-            f.replace(
-                code,
-                &format!("Verifies {}.", req(1)),
-                &format!("Verifies {}.", req(999)),
-            );
-        });
-        rejects(trace, 27, "which is withdrawn", |f| {
-            f.replace(&Fixture::req_file(3), "status: draft", "status: withdrawn");
-        });
-        let not_named = format!("`first_test` verifies {}, but the test plan", req(1));
-        rejects(trace, 49, &not_named, |f| {
-            f.replace(design, "`first_test`", "`first_test_renamed`");
-        });
-        rejects(trace, 27, "no test that runs names", |f| {
-            f.replace(
-                "docs/plan/SLICE-01.md",
-                &format!("[{}, {}]", req(1), req(2)),
-                &format!("[{}, {}, {}]", req(1), req(2), req(3)),
-            );
-        });
-        rejects(trace, 27, "no test that runs names", |f| {
-            f.replace(
-                code,
-                "#[test]\nfn first_test",
-                "#[test]\n#[ignore = \"x\"]\nfn first_test",
-            );
-        });
-        rejects(
-            trace,
-            49,
-            "the test plan names `second_test` in demo.rs, which is not",
-            |f| {
-                f.replace(
-                    design,
-                    "`demo.rs` `first_test`",
-                    "`demo.rs` `first_test`, `second_test`",
-                );
-            },
-        );
-        rejects(
-            trace,
-            49,
-            "the test `second_test` in demo.rs has no `Verifies` comment",
-            |f| {
-                f.replace(
-                    design,
-                    "`demo.rs` `first_test`",
-                    "`demo.rs` `first_test`, `second_test`",
-                );
-                f.replace(
-                    code,
-                    "\n\n/// Verifies",
-                    "\n\n#[test]\nfn second_test() {}\n\n/// Verifies",
-                );
-            },
-        );
-    }
-
-    /// Verifies REQ-049 criterion 4: a test plan entry without a `.rs` file fails, also when
-    /// a function of that name exists in some file.
-    #[test]
-    fn trace_gate_needs_a_file_for_each_test() {
-        fixture_passes();
-        let design = "docs/design/demo.md";
-        rejects(
-            trace,
-            49,
-            "the test plan names `first_test` without a `.rs` file",
-            |f| {
-                f.replace(design, "`demo.rs` `first_test`", "`first_test`");
-            },
-        );
-        rejects(
-            trace,
-            49,
-            &format!("`first_test` verifies {}, but the test plan", req(1)),
-            |f| {
-                f.replace(design, "`demo.rs` `first_test`", "`first_test`");
-            },
-        );
-    }
-
-    /// Verifies REQ-027: a `test` requirement without a test, ignored or not, fails.
-    #[test]
-    fn trace_gate_requires_a_test_for_each_test_requirement() {
-        fixture_passes();
-        let three = req(3);
-        rejects(
-            trace,
-            27,
-            &format!("{three}: no test names {three}, ignored or not"),
-            |f| {
-                f.replace(
-                    "crates/demo/tests/demo.rs",
-                    &format!("/// Verifies {three}."),
-                    "/// A test.",
-                );
-            },
-        );
-        let fixture = Fixture::new();
-        fixture.replace(
-            &Fixture::req_file(3),
-            "verification: test",
-            "verification: inspection",
-        );
-        fixture.replace(
-            "crates/demo/tests/demo.rs",
-            &format!("/// Verifies {three}."),
-            "/// A test.",
-        );
-        assert!(
-            !fixture
-                .run(trace)
-                .iter()
-                .any(|v| v.message.contains("ignored or not")),
-            "only a `test` requirement needs a test"
-        );
-    }
-
-    /// Verifies REQ-027: an ignored test needs the reason `planned: SLICE-NN` of an existing
-    /// slice that plans each of its requirements in a package that is not `done`.
-    #[test]
-    fn trace_gate_rejects_bad_ignore_reasons() {
-        fixture_passes();
-        let code = "crates/demo/tests/demo.rs";
-        let plan = "docs/plan/SLICE-01.md";
-        let three = req(3);
-        let reason = "#[ignore = \"planned: SLICE-01\"]";
-        // A slice number with one digit, built so that this file names no slice that does not
-        // exist (REQ-047).
-        let short = format!("SLICE-{}", 1);
-        let short_reason = format!("#[ignore = \"planned: {short}\"]");
-        let short_needle = format!("is `planned: {short}`, not");
-        // A slice that does not exist, built in the same way.
-        let absent = format!("SLICE-{:02}", 7);
-        let absent_reason = format!("#[ignore = \"planned: {absent}\"]");
-        let absent_needle = format!("names {absent}, which does not exist");
-        for (bad, needle) in [
-            ("#[ignore = \"later\"]", "the ignore reason is `later`, not"),
-            (short_reason.as_str(), short_needle.as_str()),
-            (
-                "#[ignore = \"planned:  SLICE-01\"]",
-                "is `planned:  SLICE-01`, not",
-            ),
-            (
-                "#[ignore = \"planned: SLICE-01 \"]",
-                "is `planned: SLICE-01 `, not",
-            ),
-            (
-                "#[ignore]",
-                "ignored without the reason `planned: SLICE-NN`",
-            ),
-            (absent_reason.as_str(), absent_needle.as_str()),
-        ] {
-            rejects(trace, 27, needle, |f| f.replace(code, reason, bad));
-        }
-        rejects(
-            trace,
-            27,
-            &format!("planned in SLICE-02, but SLICE-01 plans {three}"),
-            |f| {
-                f.write(
-                    "docs/plan/SLICE-02.md",
-                    "---\nid: SLICE-02\ntitle: Second slice\nstatus: planned\npackages:\n  \
-                     - id: WP-1\n    status: planned\n    requirements: []\n---\n\
-                     # SLICE-02: Second slice\n",
-                );
-                f.replace(code, reason, "#[ignore = \"planned: SLICE-02\"]");
-            },
-        );
-        rejects(
-            trace,
-            27,
-            &format!("planned in SLICE-01, but no slice plans {three}"),
-            |f| f.replace(plan, &format!("[{three}]"), "[]"),
-        );
-        rejects(
-            trace,
-            27,
-            &format!("`third_test` is ignored, but the package of {three} is done"),
-            |f| f.replace(plan, "status: planned", "status: done"),
-        );
-        let fixture = Fixture::new();
-        fixture.replace(plan, "status: planned", "status: in-progress");
-        assert!(
-            fixture.run(trace).is_empty(),
-            "a package in progress can have planned tests"
-        );
-    }
-
-    /// Verifies REQ-049: the test plan rules apply to each package, also to a package that is
-    /// not `done`.
-    #[test]
-    fn trace_gate_checks_test_plans_of_all_packages() {
-        fixture_passes();
-        let design = "docs/design/demo.md";
-        let three = req(3);
-        rejects(
-            trace,
-            49,
-            &format!("{three}: the test plan names `fourth_test` in demo.rs, which is not"),
-            |f| {
-                f.replace(
-                    design,
-                    "`demo.rs` `third_test`",
-                    "`demo.rs` `third_test`, `fourth_test`",
-                );
-            },
-        );
-        rejects(
-            trace,
-            49,
-            &format!("{three}: the test `fourth_test` in demo.rs has no `Verifies` comment"),
-            |f| {
-                f.replace(
-                    design,
-                    "`demo.rs` `third_test`",
-                    "`demo.rs` `third_test`, `fourth_test`",
-                );
-                f.replace(
-                    "crates/demo/tests/demo.rs",
-                    "\n\n/// Verifies",
-                    "\n\n#[test]\nfn fourth_test() {}\n\n/// Verifies",
-                );
-            },
-        );
-    }
-
-    /// A fixture whose test `first_test` (REQ-001, a `done` package) is in the file `code`
-    /// and whose test plan names it in the file `plan`.
-    fn moved_test(code: &str, plan: &str) -> Fixture {
-        let fixture = Fixture::new();
-        fixture.replace(
-            "crates/demo/tests/demo.rs",
-            &format!(
-                "/// Verifies {}.\n#[test]\nfn first_test() {{}}\n\n",
-                req(1)
-            ),
-            "",
-        );
-        fixture.write(
-            code,
-            &format!("/// Verifies {}.\n#[test]\nfn first_test() {{}}\n", req(1)),
-        );
-        fixture.replace(
-            "docs/design/demo.md",
-            "`demo.rs` `first_test`",
-            &format!("`{plan}` `first_test`"),
-        );
-        fixture
-    }
-
-    /// Asserts that the `trace` gate reports `first_test` in both directions: the test plan
-    /// names a test that is not found, and the test is not in its test plan.
-    #[track_caller]
-    fn first_test_not_matched(fixture: &Fixture, plan: &str) {
-        let violations = fixture.run(trace);
-        assert_reports(
-            &violations,
-            49,
-            &format!("the test plan names `first_test` in {plan}, which is not"),
-        );
-        assert_reports(
-            &violations,
-            49,
-            &format!("`first_test` verifies {}, but the test plan", req(1)),
-        );
-    }
-
-    /// Verifies REQ-049: a file name without a directory in a test plan names a module, so a
-    /// test in `x/tests/y.rs` matches the plan file `x.rs` in both directions.
-    #[test]
-    fn trace_gate_matches_submodule_files() {
-        for code in [
-            "crates/demo/src/x/tests/y.rs",
-            "crates/demo/src/x.rs",
-            "crates/demo/tests/x/y.rs",
-        ] {
-            let fixture = moved_test(code, "x.rs");
-            let violations = fixture.run(trace);
-            assert!(
-                violations.is_empty(),
-                "{code} with x.rs: {:?}",
-                violations
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-            );
-        }
-    }
-
-    /// Verifies REQ-049: a test in `x/tests/y.rs` does not match the plan file `z.rs`, and a
-    /// crate directory is not a module directory.
-    #[test]
-    fn trace_gate_rejects_other_modules() {
-        first_test_not_matched(&moved_test("crates/demo/src/x/tests/y.rs", "z.rs"), "z.rs");
-        first_test_not_matched(&moved_test("crates/x/src/lib.rs", "x.rs"), "x.rs");
-        first_test_not_matched(&moved_test("crates/demo/src/zx/y.rs", "x.rs"), "x.rs");
-    }
-
-    /// Verifies REQ-049: a plan file with a directory matches that file only, so a test in
-    /// `other/x.rs` does not match the plan file `crates/a/x.rs`.
-    #[test]
-    fn trace_gate_matches_paths_exactly() {
-        let plan = "crates/a/x.rs";
-        first_test_not_matched(&moved_test("crates/demo/src/other/x.rs", plan), plan);
-        first_test_not_matched(&moved_test("crates/a/x/tests/y.rs", plan), plan);
-        let fixture = moved_test("crates/a/x.rs", plan);
-        assert!(fixture.run(trace).is_empty(), "{plan} matches itself");
-    }
-
-    /// Verifies REQ-050: the matrix of the repository lists each requirement that no slice
-    /// plans.
-    #[test]
-    fn unplanned_requirements_are_reported_on_repository() {
-        let root = repo_root();
-        let spec = spec::load(&root).unwrap();
-        let report = spec::matrix(&spec, &[], &Baseline::default());
-        let section = report.split("## Not in a slice").nth(1).unwrap();
-        let section = section.split("\n## ").next().unwrap();
-        for r in spec.requirements.iter().filter(|r| r.active()) {
-            let listed = section.contains(&format!("- {}:", req(r.id)));
-            assert_eq!(
-                listed,
-                spec.planned(r.id).is_none(),
-                "{} in the section",
-                req(r.id)
-            );
-        }
-    }
-
-    /// Verifies REQ-050: the matrix of the fixture lists each requirement that no slice plans.
-    #[test]
-    fn unplanned_requirements_are_reported() {
-        let fixture = Fixture::new();
-        let report = fs::read_to_string(fixture.root.join(MATRIX)).unwrap();
-        assert!(
-            report.contains("## Not in a slice\n\nNone."),
-            "fixture matrix:\n{report}"
-        );
-        fixture.replace("docs/plan/SLICE-01.md", &format!("[{}]", req(3)), "[]");
-        let spec = fixture.spec();
-        let report = spec::matrix(&spec, &[], &Baseline::default());
-        assert!(
-            report.contains(&format!("## Not in a slice\n\n- {}: Title of", req(3))),
-            "fixture matrix:\n{report}"
-        );
-    }
-
-    /// Verifies REQ-050: a requirement that is not withdrawn and that no slice plans fails.
-    #[test]
-    fn slices_gate_rejects_unplanned_requirements() {
-        fixture_passes();
-        let plan = "docs/plan/SLICE-01.md";
-        let three = req(3);
-        rejects(slices, 50, &format!("{three} is in no slice"), |f| {
-            f.replace(plan, &format!("[{three}]"), "[]");
-        });
-        let fixture = Fixture::new();
-        fixture.replace(plan, &format!("[{three}]"), "[]");
-        fixture.replace(&Fixture::req_file(3), "status: draft", "status: withdrawn");
-        assert!(
-            fixture.run(slices).is_empty(),
-            "a withdrawn requirement needs no slice"
-        );
-    }
-
-    /// Verifies REQ-050: with `product_complete: true`, a `must` requirement that is not in a
-    /// `done` package fails.
-    #[test]
-    fn product_complete_needs_must_planned() {
-        fixture_passes();
-        let plan = "docs/plan/README.md";
-        let three = req(3);
-        rejects(
-            slices,
-            50,
-            &format!("{three} (`must`) is in SLICE-01 WP-2, which is not done"),
-            |f| {
-                f.replace(plan, "false", "true");
-            },
-        );
-        rejects(
-            slices,
-            50,
-            &format!("{three} (`must`) is in no slice"),
-            |f| {
-                f.replace(plan, "false", "true");
-                f.replace("docs/plan/SLICE-01.md", &format!("[{three}]"), "[]");
-            },
-        );
-        rejects(
-            slices,
-            50,
-            "`product_complete` is not `true` or `false`",
-            |f| {
-                f.replace(plan, "false", "maybe");
-            },
-        );
-        let fixture = Fixture::new();
-        fixture.replace(plan, "false", "true");
-        fixture.replace(&Fixture::req_file(3), "priority: must", "priority: should");
-        assert!(
-            fixture.run(slices).is_empty(),
-            "a `should` requirement can be in a package that is not done"
-        );
-    }
-
     /// Verifies REQ-051: the evidence records of the repository are valid and complete.
     #[test]
     fn evidence_gate_passes_on_repository() {
@@ -1563,9 +1085,7 @@ mod spec_gates {
             &Baseline::read(&root).unwrap(),
         );
         assert!(
-            report.contains(
-                "| Requirement | Verification | Slice and package | State | Tests | Evidence |"
-            ),
+            report.contains("| Requirement | Verification | State | Tests | Evidence |"),
             "header"
         );
         let table = report.split("\n## ").next().unwrap();
@@ -1581,21 +1101,19 @@ mod spec_gates {
     }
 
     /// Verifies REQ-052: the matrix has one row for each requirement that is not withdrawn,
-    /// with its slice, package, state, tests and evidence, and the counts and violations.
+    /// with its state, tests and evidence, and the counts and violations.
     #[test]
     fn matrix_has_one_row_per_requirement() {
         let fixture = Fixture::new();
         let report = fs::read_to_string(fixture.root.join(MATRIX)).unwrap();
         let (one, two, three) = (req(1), req(2), req(3));
         for row in [
+            format!("| {one} | test | tested | crates/demo/tests/demo.rs `first_test` |  |"),
             format!(
-                "| {one} | test | SLICE-01 WP-1 | tested | crates/demo/tests/demo.rs `first_test` |  |"
+                "| {two} | inspection | not a test requirement |  | docs/verification/{two}.md (pass) |"
             ),
             format!(
-                "| {two} | inspection | SLICE-01 WP-1 | not a test requirement |  | docs/verification/{two}.md (pass) |"
-            ),
-            format!(
-                "| {three} | test | SLICE-01 WP-2 | pending | crates/demo/tests/demo.rs `third_test` (ignored) |  |"
+                "| {three} | test | pending | crates/demo/tests/demo.rs `third_test` (ignored) |  |"
             ),
         ] {
             assert!(report.contains(&row), "row {row} in:\n{report}");
@@ -1610,13 +1128,11 @@ mod spec_gates {
         let missing = Fixture::new();
         missing.replace(
             "crates/demo/tests/demo.rs",
-            &format!(
-                "/// Verifies {three}.\n#[test]\n#[ignore = \"planned: SLICE-01\"]\nfn third_test"
-            ),
+            &format!("/// Verifies {three}.\n#[test]\n#[ignore = \"planned: #20\"]\nfn third_test"),
             "fn helper",
         );
         let report = spec::matrix(&missing.spec(), &[], &Baseline::default());
-        let row = format!("| {three} | test | SLICE-01 WP-2 | missing |  |  |");
+        let row = format!("| {three} | test | missing |  |  |");
         assert!(report.contains(&row), "row {row} in:\n{report}");
         fixture.replace(
             &Fixture::req_file(1),
@@ -1780,65 +1296,11 @@ mod spec_gates {
         }
     }
 
-    /// Verifies REQ-054: a slice with bad frontmatter, an unknown or duplicated requirement, or
-    /// a `done` status with an unfinished package fails.
-    #[test]
-    fn slice_gate_rejects_bad_files() {
-        fixture_passes();
-        let slice = "docs/plan/SLICE-01.md";
-        let (one, two) = (req(1), req(2));
-        rejects(slice_rules, 54, "`status` is `started`", |f| {
-            f.replace(slice, "status: in-progress", "status: started");
-        });
-        rejects(slice_rules, 54, "missing key `packages`", |f| {
-            f.replace(slice, "packages:", "work:");
-        });
-        rejects(slice_rules, 54, "missing key `requirements`", |f| {
-            f.replace(slice, &format!("    requirements: [{}]\n", req(3)), "");
-        });
-        rejects(slice_rules, 54, "is not a requirement ID", |f| {
-            f.replace(
-                slice,
-                &format!("[{one}, {two}]"),
-                &format!("[{one} to {two}]"),
-            );
-        });
-        let unknown = format!("SLICE-01 WP-1 names {}, which does not exist", req(999));
-        rejects(slice_rules, 54, &unknown, |f| {
-            f.replace(
-                slice,
-                &format!("[{one}, {two}]"),
-                &format!("[{one}, {}]", req(999)),
-            );
-        });
-        let twice = format!("{one} is in more than one package: SLICE-01 WP-1, SLICE-01 WP-2");
-        rejects(slice_rules, 54, &twice, |f| {
-            f.replace(
-                slice,
-                &format!("requirements: [{}]", req(3)),
-                &format!("requirements: [{one}]"),
-            );
-        });
-        rejects(
-            slice_rules,
-            54,
-            "the slice is done, but WP-2 is `planned`",
-            |f| {
-                f.replace(slice, "status: in-progress", "status: done");
-            },
-        );
-        rejects(slice_rules, 54, "`packages` is not a list", |f| {
-            f.write(
-                slice,
-                "---\nid: SLICE-01\ntitle: T\nstatus: planned\npackages: none\n---\n# SLICE-01: T\n",
-            );
-        });
-    }
-
     mod api;
     mod files;
     mod readme;
     mod rules;
+    mod trace;
 
     /// Verifies REQ-055: all gates run on the repository in no more than 10 seconds, and the
     /// baseline has no line that matches no violation. The gates include the `readme` gate

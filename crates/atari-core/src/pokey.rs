@@ -2,12 +2,12 @@
 //!
 //! Design: `docs/design/pokey.md`. Requirements: REQ-500 to REQ-541.
 //!
-//! SLICE-01 implements the register map (REQ-500), the power-on state (REQ-501), `IRQEN`
+//! #12 implements the register map (REQ-500), the power-on state (REQ-501), `IRQEN`
 //! and `IRQST` (REQ-515 to REQ-517), the keyboard scan with SHIFT, CONTROL and BREAK
 //! (REQ-518 to REQ-522), the unlinked and linked timers (REQ-504, REQ-505) and the serial
-//! output (REQ-525) that the OS SIO code needs to send its command frames. SLICE-03 adds the
+//! output (REQ-525) that the OS SIO code needs to send its command frames. #10 adds the
 //! audio channels, the noise generators, `RANDOM` and the host audio output (REQ-503 to
-//! REQ-514, REQ-538 to REQ-541). SLICE-04 adds the pot scan (REQ-534 to REQ-537). SLICE-05
+//! REQ-514, REQ-538 to REQ-541). #13 adds the pot scan (REQ-534 to REQ-537). #14
 //! adds initialization mode (REQ-502), the serial input, the serial clock modes, the
 //! asynchronous receive mode, force break and two-tone mode (REQ-525 to REQ-533).
 
@@ -747,7 +747,7 @@ impl Pokey {
     }
 
     /// Which timers get a count pulse on this cycle (HRM 5.4). The linked modes are not in
-    /// SLICE-01.
+    /// #12.
     const fn timer_clocks(&self) -> [bool; 4] {
         let slow = if self.audctl & AUDCTL_15KHZ != 0 {
             self.slow_pulse(OFFSET_15KHZ, PERIOD_15KHZ)

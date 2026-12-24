@@ -1,4 +1,4 @@
-//! More tests of the rules of the `references` and `slices` gates, on the fixture. A
+//! More tests of the rules of the `references` gate, on the fixture. A
 //! submodule of `spec_gates.rs`.
 
 use super::*;
@@ -27,16 +27,4 @@ fn references_gate_skips_external_links_and_code() {
         found.iter().all(|v| v.line == Some(9)),
         "the line of the link: {found:?}"
     );
-}
-
-/// Verifies REQ-057 criterion 2: a requirement in no package without the status
-/// `implemented` makes no violation of the status rules.
-#[test]
-fn unplanned_requirement_without_implemented_status_passes() {
-    let fixture = Fixture::new();
-    fixture.replace("docs/plan/SLICE-01.md", &format!("[{}]", req(3)), "[]");
-    let found = fixture.run(slice_rules);
-    assert_reports(&found, 50, "is in no slice");
-    let status: Vec<&Violation> = found.iter().filter(|v| v.rule == 57).collect();
-    assert!(status.is_empty(), "{status:?}");
 }

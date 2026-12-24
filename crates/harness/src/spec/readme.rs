@@ -1,133 +1,14 @@
-//! The README rules (REQ-056): the generated status block, and the `make` targets and the
-//! command-line options that `README.md` names.
+//! The README rules (REQ-056): the `make` targets and the command-line options that
+//! `README.md` names.
 
-use core::ops::Range;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use super::report::{self, COMMAND, STATES};
-use super::{ItemStatus, README, Spec, Status, Violation, text};
-
-/// The first line of the status block.
-pub const STATUS_BEGIN: &str = "<!-- BEGIN GENERATED: status -->";
-
-/// The last line of the status block.
-pub const STATUS_END: &str = "<!-- END GENERATED: status -->";
+use super::{README, Spec, Violation, text};
 
 /// The rule of the README checks.
 const RULE: u16 = 56;
-
-/// The text between the two marker lines of the status block.
-///
-/// The block has one table row for each slice, then the counts of the whole matrix, the
-/// number of requirements with the status `implemented` (REQ-057) and the number of open
-/// items with the status `open`.
-#[must_use]
-pub fn status_block(spec: &Spec) -> String {
-    let mut lines = vec![
-        String::new(),
-        format!("| Slice | Title | Status | {} |", STATES.join(" | ")),
-        format!("| --- | --- | --- |{}", " --- |".repeat(STATES.len())),
-    ];
-    for slice in &spec.slices {
-        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-        let ids: BTreeSet<u16> = slice
-            .packages
-            .iter()
-            .flat_map(|p| p.requirements.iter().copied())
-            .collect();
-        for r in ids.iter().filter_map(|&id| spec.requirement(id)) {
-            if r.active() {
-                *counts.entry(report::state(spec, r)).or_default() += 1;
-            }
-        }
-        let numbers: Vec<String> = STATES
-            .iter()
-            .map(|s| counts.get(s).copied().unwrap_or_default().to_string())
-            .collect();
-        lines.push(format!(
-            "| [SLICE-{id:02}](docs/plan/SLICE-{id:02}.md) | {} | {} | {} |",
-            report::cell(&slice.title),
-            slice.status.as_str(),
-            numbers.join(" | "),
-            id = slice.id,
-        ));
-    }
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for r in spec.requirements.iter().filter(|r| r.active()) {
-        *counts.entry(report::state(spec, r)).or_default() += 1;
-    }
-    let total: usize = counts.values().sum();
-    let summary: Vec<String> = STATES
-        .iter()
-        .map(|s| format!("{} {s}", counts.get(s).copied().unwrap_or_default()))
-        .collect();
-    let implemented = spec
-        .requirements
-        .iter()
-        .filter(|r| r.status == Status::Implemented)
-        .count();
-    let open = spec
-        .open_items
-        .iter()
-        .filter(|i| i.status == ItemStatus::Open)
-        .count();
-    lines.extend([
-        String::new(),
-        format!(
-            "All {total} requirements: {}. Implemented: {implemented}. Open items with the \
-             status `open`: {open}.",
-            summary.join(", ")
-        ),
-        String::new(),
-        String::new(),
-    ]);
-    lines.join("\n")
-}
-
-/// The byte range between the marker lines of the status block of `readme`. The error gives
-/// the line and the message of a missing, duplicated or unclosed marker.
-fn block_range(readme: &str) -> Result<Range<usize>, (Option<usize>, String)> {
-    let mut begins = Vec::new();
-    let mut ends = Vec::new();
-    let mut offset = 0;
-    for (index, line) in readme.split_inclusive('\n').enumerate() {
-        let content = line.trim_end_matches(['\n', '\r']);
-        if content == STATUS_BEGIN {
-            begins.push((index + 1, offset + line.len()));
-        } else if content == STATUS_END {
-            ends.push((index + 1, offset));
-        }
-        offset += line.len();
-    }
-    match (begins.as_slice(), ends.as_slice()) {
-        ([], _) => Err((None, format!("no line `{STATUS_BEGIN}`"))),
-        ([_, (line, _), ..], _) => Err((Some(*line), format!("`{STATUS_BEGIN}` is duplicated"))),
-        (_, [_, (line, _), ..]) => Err((Some(*line), format!("`{STATUS_END}` is duplicated"))),
-        ([(line, _)], []) => Err((
-            Some(*line),
-            format!("the status block is not closed: no line `{STATUS_END}`"),
-        )),
-        ([(line, start)], [(_, end)]) if end < start => Err((
-            Some(*line),
-            format!("`{STATUS_END}` is before `{STATUS_BEGIN}`"),
-        )),
-        ([(_, start)], [(_, end)]) => Ok(*start..*end),
-    }
-}
-
-/// `readme` with a new status block. The text outside the block does not change.
-///
-/// # Errors
-///
-/// The message of a missing, duplicated or unclosed marker.
-pub(super) fn with_status(readme: &str, spec: &Spec) -> Result<String, String> {
-    let range = block_range(readme).map_err(|(_, message)| message)?;
-    let mut out = readme.to_owned();
-    out.replace_range(range, &status_block(spec));
-    Ok(out)
-}
 
 /// The text of `README.md` in the loaded documents, if the file exists.
 fn readme_text(spec: &Spec) -> Option<&str> {
@@ -135,28 +16,6 @@ fn readme_text(spec: &Spec) -> Option<&str> {
         .iter()
         .find(|d| d.path == Path::new(README))
         .map(|d| d.text.as_str())
-}
-
-/// REQ-056: the status block of `README.md` exists once and is up to date.
-pub(super) fn block(spec: &Spec) -> Vec<Violation> {
-    let file = Path::new(README);
-    let Some(readme) = readme_text(spec) else {
-        return vec![Violation::new(RULE, file, None, "the file does not exist")];
-    };
-    match block_range(readme) {
-        Err((line, message)) => vec![Violation::new(RULE, file, line, message)],
-        Ok(range)
-            if readme
-                .get(range.clone())
-                .is_some_and(|b| b == status_block(spec)) =>
-        {
-            Vec::new()
-        }
-        Ok(_) => {
-            let message = format!("the status block is not up to date: run `{COMMAND}`");
-            vec![Violation::new(RULE, file, None, message)]
-        }
-    }
 }
 
 /// The targets of the rules of a `Makefile`: the names before `:` of the lines that do not
@@ -377,22 +236,5 @@ mod tests {
         assert_eq!(without_comment("a#b"), "a#b");
         assert_eq!(usage("x"), None);
         assert_eq!(usage("pub const USAGE: &str = \"x --a\";\n"), Some("x --a"));
-    }
-
-    /// Verifies REQ-056 criterion 1: a duplicated or unclosed status marker fails with the
-    /// line of the marker.
-    #[test]
-    fn marker_errors_have_the_line() {
-        let begin = format!("{STATUS_BEGIN}\n");
-        let end = format!("{STATUS_END}\n");
-        let line = |readme: &str| block_range(readme).err().and_then(|(line, _)| line);
-        assert_eq!(line(&format!("a\n{begin}b\n{begin}{end}")), Some(4));
-        assert_eq!(line(&format!("a\n{begin}{end}b\n{end}")), Some(5));
-        assert_eq!(line(&format!("a\nb\n{begin}")), Some(3));
-        let start = "a\n".len() + begin.len();
-        assert_eq!(
-            block_range(&format!("a\n{begin}b\n{end}")),
-            Ok(start..start + "b\n".len())
-        );
     }
 }

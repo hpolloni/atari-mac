@@ -3,8 +3,7 @@
 //! The rules are the `trace` gate of `atari_harness::spec` (`docs/design/spec-gates.md`).
 //! Each requirement with the verification method `test` must have tests that name it in a
 //! `/// Verifies REQ-NNN` documentation comment on a `#[test]` function. When the work
-//! package or the slice that plans the requirement is `done` (the slice frontmatter), at
-//! least one of these tests must run. A test must not name a requirement that does not exist
+//! requirement has the status `implemented`, at least one of these tests must run. A test must not name a requirement that does not exist
 //! or that is withdrawn, and each test that names a requirement must be in its test plan
 //! (REQ-049). The full matrix goes to `target/traceability.md`.
 
@@ -14,10 +13,10 @@ use std::path::Path;
 use atari_harness::data::repo_root;
 use atari_harness::spec::{self, Baseline, MATRIX};
 
-/// Verifies REQ-027: each requirement of a finished package has a test that runs, and each
-/// test names a valid requirement. Writes the matrix.
+/// Verifies REQ-027: each implemented requirement has a test that runs, and each test
+/// names a valid requirement. Writes the matrix.
 #[test]
-fn finished_packages_have_running_tests() {
+fn implemented_requirements_have_running_tests() {
     let root = repo_root();
     let spec = spec::load(&root).unwrap();
     let baseline = Baseline::read(&root).unwrap();

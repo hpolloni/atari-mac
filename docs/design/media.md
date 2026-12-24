@@ -235,7 +235,7 @@ impl SioBus {
     /// command line change removes the bytes that ended. The bytes must not overlap.
     pub fn send_device_byte(&mut self, value: u8, start: u64, bit_cycles: u32);
     /// The command line level, and the bytes from the computer since the command line
-    /// last went low (at most 300), for tests (SLICE-05 WP-1).
+    /// last went low (at most 300), for tests (#14 WP-1).
     pub const fn command_line_low(&self) -> bool;
     pub fn host_bytes(&self) -> &[u8];
     /// The scheduled device bytes of the current transaction and of `send_device_byte` as
@@ -1144,7 +1144,7 @@ and 8 use the boot test tape and the key timing of REQ-643 with `AltirraOS`.
 
 The REQ-623 boot tests use AltirraOS (OI-040).
 
-The seek model of REQ-638 exists (SLICE-05 WP-2), so the REQ-638 tests run. The MaxFlash kinds exist (WP-7 of SLICE-01), so the REQ-608 tests run.
+The seek model of REQ-638 exists (#14 WP-2), so the REQ-638 tests run. The MaxFlash kinds exist (WP-7 of #12), so the REQ-608 tests run.
 
 ## Open issues
 
@@ -1167,7 +1167,7 @@ The seek model of REQ-638 exists (SLICE-05 WP-2), so the REQ-638 tests run. The 
    write-protect error.
 10. Out of scope for now: drives D2: to D8:, high-speed SIO (US Doubler, XF551), sector-level
     rotational timing, the motor model and status bit 4, other cartridge types and ATX images.
-    The cassette deck is in SLICE-08 (REQ-639 to REQ-643).
+    The cassette deck is in #17 (REQ-639 to REQ-643).
 11. Cartridge interface conflict. The system design (`system.md`, "Cartridge port") asks for
     `read(&mut self)`, `peek(&self)`, `write` and `access_control(..) -> Option<u8>`. This
     document gives `read(&self)` and `access_control(..)` with no return value. The two
@@ -1184,11 +1184,11 @@ The seek model of REQ-638 exists (SLICE-05 WP-2), so the REQ-638 tests run. The 
 16. To verify: the AltirraOS cassette boot. The waits of REQ-643 (Notes) are from the 400/800
     OS listing (TRN SRC-CASORG). AltirraOS can use other waits or another prompt tone time.
     The boot tests will show it.
-17. Resolved (SLICE-05 WP-3): `Machine::start_xex` and the system tests of REQ-612 to
+17. Resolved (#14 WP-3): `Machine::start_xex` and the system tests of REQ-612 to
     REQ-614 run with D1: on the SIO bus. The machine checks for the first D1: command at
     each frame end (the bus keeps the bytes of the last command frame), and at once on the
     SIOV shortcut path.
 18. Resolved by OI-046: `req623_fast_sio_not_intercepted` uses `$60` and `$D2` for criterion 5.
 19. Resolved by OI-040: the test plan excludes the original XL/XE OS ROM.
-20. Resolved (SLICE-05 WP-3): `--xex` is wired, and the REQ-012 tests
+20. Resolved (#14 WP-3): `--xex` is wired, and the REQ-012 tests
     `loads_cart_xex_and_disk` and `rejects_bad_cart_xex_and_disk` run.

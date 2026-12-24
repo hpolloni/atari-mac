@@ -2,12 +2,12 @@
 
 ## Scope
 
-This document gives the design of the gates that check the specification, the plan and the
-trace from each requirement to its verification. It covers REQ-027 and REQ-043 to REQ-056.
+This document gives the design of the gates that check the specification and the trace
+from each requirement to its verification. It covers REQ-027 and REQ-043 to REQ-056.
 
 ## File formats
 
-All metadata moves from markdown tables into YAML frontmatter (REQ-043, REQ-053, REQ-054).
+All metadata moves from markdown tables into YAML frontmatter (REQ-043, REQ-053).
 The text below the frontmatter does not change, except that the metadata table is removed.
 
 ### Requirement (`docs/spec/requirements/REQ-NNN.md`)
@@ -16,7 +16,7 @@ The text below the frontmatter does not change, except that the metadata table i
 ---
 id: REQ-110
 title: Klaus Dormann functional test
-status: draft            # draft | accepted | implemented | withdrawn (REQ-057)
+status: draft            # draft | accepted | implemented | withdrawn
 priority: must           # must | should | could
 area: cpu                # product | frontend | test-harness | quality | cpu | system |
                          # antic | gtia | pokey | media
@@ -40,26 +40,6 @@ affects: [REQ-119, REQ-120, docs/design/cpu.md]
 ---
 ```
 
-### Slice (`docs/plan/SLICE-NN.md`)
-
-```yaml
----
-id: SLICE-01
-title: Boot to BASIC and type a command
-status: in-progress      # planned | in-progress | done
-packages:
-  - id: WP-1
-    title: CPU
-    status: planned
-    requirements: [REQ-100, REQ-101, ...]
----
-```
-
-A range `REQ-NNN to REQ-NNN` is not permitted in frontmatter. The list names each ID. The
-markdown tables of the slice stay as text for the reader, but no gate reads them.
-
-`docs/plan/README.md` gets the frontmatter `product_complete: false` (REQ-050).
-
 ### Evidence record (`docs/verification/REQ-NNN.md`, REQ-051)
 
 ```yaml
@@ -76,8 +56,8 @@ by: lead                 # a role, not a person's name
 The body has one subsection (`##` or `###`) for each acceptance criterion: the steps and
 what was seen. The heading of the subsection for criterion N starts with `Criterion N`, for
 example `## Criterion 2: scale 3`. The `evidence` gate checks each criterion of the
-requirement for this heading (REQ-051 criterion 2). Other subsections, for example the slice
-acceptance, are permitted.
+requirement for this heading (REQ-051 criterion 2). Other subsections, for example the
+acceptance notes, are permitted.
 
 ## Parser
 
@@ -91,8 +71,6 @@ pub struct Requirement { pub id: u16, pub title: String, pub status: Status,
                          pub verification: Verification, pub depends_on: Vec<u16>,
                          pub sections: Vec<Section>, pub path: PathBuf }
 pub struct OpenItem { /* id, title, status, area, affects, decision text */ }
-pub struct Slice { /* id, title, status, packages */ }
-pub struct Package { pub id: String, pub status: SliceStatus, pub requirements: Vec<u16> }
 pub struct Evidence { /* requirement, date, commit, method, result, by */ }
 pub struct TestPlanRow { pub document: PathBuf, pub requirements: Vec<u16>,
                          pub tests: Vec<TestRef>, pub evidence: Option<PathBuf> }
@@ -100,7 +78,7 @@ pub struct TestRef { pub file: Option<String>, pub function: String }
 pub struct CodeTest { pub file: PathBuf, pub function: String, pub ignored: bool,
                       pub ignore_reason: Option<String>, pub verifies: Vec<u16> }
 
-pub struct Spec { pub requirements: ..., pub open_items: ..., pub slices: ...,
+pub struct Spec { pub requirements: ..., pub open_items: ...,
                   pub evidence: ..., pub test_plans: Vec<TestPlanRow>,
                   pub code_tests: Vec<CodeTest> }
 
@@ -131,7 +109,7 @@ decided at the WP-2 merge, because the chip packages keep their tests in submodu
 
 Each gate is a function in `atari_harness::spec` and has its own tests in
 `crates/harness/tests/spec_gates.rs` and its submodules in `spec_gates/` (for example
-`spec_gates/readme.rs`, the README and status tests). The helpers of `crates/harness/src/spec/`
+`spec_gates/readme.rs`, the README tests). The helpers of `crates/harness/src/spec/`
 also have unit tests in the source files (`spec.rs` in a test plan). A test `*_on_repository` runs the gate on the real repository; the other tests
 run it on small synthetic files in a temporary directory, so that each failure rule is tested.
 A test does not do both, so that the mutation gate can leave out the repository tests only
@@ -139,16 +117,15 @@ A test does not do both, so that the mutation gate can leave out the repository 
 
 | Gate | Rule |
 | --- | --- |
-| `schema` | REQ-043, REQ-053, REQ-054: frontmatter keys, values, IDs, `depends_on`, cycles |
+| `schema` | REQ-043, REQ-053: frontmatter keys, values, IDs, `depends_on`, cycles |
 | `structure` | REQ-044: sections, `shall`, numbered criteria |
 | `vague_words` | REQ-045: the words in `docs/spec/vague-words.txt` |
 | `sources` | REQ-046: the registry entries and section indices of `docs/spec/references/`, the SHA-256 and the git status of each `commit` file, the URL of each `pin` entry, and each citation of each `source` |
-| `references` | REQ-047, REQ-056: `REQ-`, `OI-`, `SLICE-` references and relative links, also in `README.md` |
+| `references` | REQ-047, REQ-056: `REQ-` and `OI-` references and relative links, also in `README.md` |
 | `test_plans` | REQ-048: each requirement in exactly one test plan, with tests or evidence |
-| `trace` | REQ-027, REQ-049: test plan to code and code to test plan for all packages; a running test for `done` packages |
-| `slices` | REQ-050, REQ-054: each requirement in a package, package status, the `implemented` status (REQ-057) |
-| `evidence` | REQ-051: evidence records for `done` packages |
-| `indexes` | REQ-053, REQ-056: the generated indexes and the README status block are up to date |
+| `trace` | REQ-027, REQ-049: test plan to code and code to test plan; a running test for `implemented` requirements |
+| `evidence` | REQ-051: evidence records for `implemented` requirements |
+| `indexes` | REQ-053: the generated indexes are up to date |
 | `readme` | REQ-056: `make` targets and command-line options that `README.md` names exist |
 
 `tests/traceability.rs` moves into this design: its rules become the `trace` gate.
@@ -173,14 +150,14 @@ test that is not written yet is a stub:
 ```rust
 /// Verifies REQ-327: the scroll shifts the playfield by HSCROL color clocks.
 #[test]
-#[ignore = "planned: SLICE-02"]
+#[ignore = "planned: #11"]
 fn hscrol_shifts_playfield() {
     planned();
 }
 ```
 
-- The reason is exactly `planned: SLICE-NN`. The slice must plan each requirement that the
-  test names, and the packages of these requirements must not be `done` (REQ-027).
+- The reason is exactly `planned: #N`. The requirements that the test names must not have
+  the status `implemented` (REQ-027).
 - The body fails when the test runs (`cargo test -- --include-ignored`), so that a stub never
   counts as a pass. Each crate has one small helper for this.
 - The documentation comment gives the test plan text for the test, so that the teammate who
@@ -194,8 +171,7 @@ The binary `cargo run -p atari-harness --bin spec-index` writes:
 
 - `docs/spec/requirements/INDEX.md` (replaces `scripts/req-index.sh`, which is deleted),
 - `docs/spec/open-items/README.md` (the table of open items),
-- `target/traceability.md` (the matrix, REQ-052),
-- the status block of `README.md` between the `BEGIN GENERATED: status` and `END GENERATED: status` markers (REQ-056). The rest of `README.md` is written by hand.
+- `target/traceability.md` (the matrix, REQ-052).
 
 The `indexes` gate compares the committed files with a new generation.
 
@@ -236,8 +212,7 @@ The `indexes` gate compares the committed files with a new generation.
 
 ## Migration
 
-A one-time converter changes all requirement files, open items and slice files to
-frontmatter. The converter is not committed. The migration commit must show that:
+A one-time converter changes all requirement files and open items to frontmatter. The converter is not committed. The migration commit must show that:
 
 1. Each file has the same text below the frontmatter, except for the removed metadata table.
 2. The values in the frontmatter equal the values of the old table (lower case, ranges
@@ -256,16 +231,13 @@ frontmatter. The converter is not committed. The migration commit must show that
 | REQ-047 | `spec_gates.rs` `references_gate_passes_on_repository`, `references_gate_rejects_bad_files`, `references_gate_matches_whole_words` (criterion 3), `references_gate_skips_external_links_and_code` |
 | REQ-048 | `spec_gates.rs` `test_plans_gate_passes_on_repository`, `test_plans_gate_rejects_bad_files`, `test_plans_skip_fenced_rows_and_the_design_readme`; `spec.rs` `table_rows_and_cells` |
 | REQ-027, REQ-049 | `spec_gates.rs` `trace_gate_passes_on_repository`, `trace_gate_rejects_bad_files` |
-| REQ-027 | `spec_gates.rs` `trace_gate_requires_a_test_for_each_test_requirement`, `trace_gate_rejects_bad_ignore_reasons` (the planned test stubs); `traceability.rs` `finished_packages_have_running_tests`, `traceability_parser_finds_tests`, `traceability_parser_skips_attributes_and_comments` |
-| REQ-049 | `spec_gates.rs` `trace_gate_matches_submodule_files`, `trace_gate_rejects_other_modules`, `trace_gate_matches_paths_exactly` (the module rule for file names), `trace_gate_checks_test_plans_of_all_packages`, `trace_gate_needs_a_file_for_each_test` (criterion 4), `trace_gate_skips_target_and_hidden_directories`; `spec.rs` `test_names_are_snake_case_with_an_underscore` |
-| REQ-050 | `spec_gates.rs` `unplanned_requirements_are_reported_on_repository`, `unplanned_requirements_are_reported`, `slices_gate_rejects_unplanned_requirements`, `product_complete_needs_must_planned` |
+| REQ-027 | `spec_gates.rs` `trace_gate_requires_a_test_for_each_test_requirement`, `trace_gate_rejects_bad_ignore_reasons` (the planned test stubs); `traceability.rs` `implemented_requirements_have_running_tests`, `traceability_parser_finds_tests`, `traceability_parser_skips_attributes_and_comments` |
+| REQ-049 | `spec_gates.rs` `trace_gate_matches_submodule_files`, `trace_gate_rejects_other_modules`, `trace_gate_matches_paths_exactly` (the module rule for file names), `trace_gate_checks_test_plans_of_all_requirements`, `trace_gate_needs_a_file_for_each_test` (criterion 4), `trace_gate_skips_target_and_hidden_directories`; `spec.rs` `test_names_are_snake_case_with_an_underscore` |
 | REQ-051 | `spec_gates.rs` `evidence_gate_passes_on_repository`, `evidence_gate_rejects_bad_files`, `evidence_gate_checks_each_criterion` (criterion 2) |
 | REQ-052 | `spec_gates.rs` `matrix_has_one_row_per_requirement_on_repository`, `matrix_has_one_row_per_requirement`; CI job `Specification` (artifact and summary) |
 | REQ-053 | `spec_gates.rs` `open_item_gate_passes_on_repository`, `open_item_gate_rejects_bad_files`, `open_item_gate_rejects_paths_outside_the_repository` (criterion 1), `indexes_are_up_to_date_on_repository`, `indexes_are_up_to_date` |
-| REQ-054 | `spec_gates.rs` `slice_gate_rejects_bad_files` |
 | REQ-055 | `spec_gates.rs` `gates_run_within_10_seconds`, `violation_has_a_key_and_a_display_form`, `baseline_permits_listed_violations_and_finds_stale_lines`, `baseline_is_read_from_the_repository_root` (the baseline `docs/spec/gate-baseline.txt`); CI job `Specification` |
-| REQ-056 | `spec_gates.rs` `readme_status_block_is_current_on_repository` (1, 2), `readme_status_block_is_current` (1-3), `readme_status_block_rejects_bad_markers` (1), `readme_links_and_ids_are_checked_on_repository`, `readme_links_and_ids_are_checked` (4), `readme_gate_passes_on_repository` (5, 6), `readme_make_targets_exist` (5), `readme_options_exist` (6); `spec.rs` `marker_errors_have_the_line` (1) |
-| REQ-057 | `spec_gates.rs` `status_follows_the_plan` (1-3), `unplanned_requirement_without_implemented_status_passes` (2), `readme_status_block_is_current_on_repository` (4), `readme_status_block_is_current` (4) |
+| REQ-056 | `spec_gates.rs` `readme_links_and_ids_are_checked_on_repository`, `readme_links_and_ids_are_checked` (criterion 1), `readme_gate_passes_on_repository`, `readme_make_targets_exist` (criterion 2), `readme_options_exist` (criterion 3) |
 
 ## Open issues
 

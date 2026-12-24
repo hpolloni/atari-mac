@@ -2257,7 +2257,7 @@ fn trace_help_lists_options() {
 /// an instruction (`Machine::is_held`) and gives the instruction line of REQ-086 criterion 1 of
 /// `Machine::held_instruction` (criterion 1).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_open_shows_next_instruction() {
     planned();
 }
@@ -2266,7 +2266,7 @@ fn monitor_open_shows_next_instruction() {
 /// instruction line. Its cycle minus the old cycle is the cycle count of the instruction plus
 /// the halt cycles before the next opcode fetch (criterion 2).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_step_runs_one_instruction() {
     planned();
 }
@@ -2275,7 +2275,7 @@ fn monitor_step_runs_one_instruction() {
 /// frame: the line has the next frame number, and no instruction of that frame comes before it
 /// (criterion 3).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_frame_runs_to_next_frame() {
     planned();
 }
@@ -2283,7 +2283,7 @@ fn monitor_frame_runs_to_next_frame() {
 /// Verifies REQ-088: the command `g` gives `Reply::resume` true, closes the monitor,
 /// and the next frame runs to its end (criterion 4).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_go_continues() {
     planned();
 }
@@ -2292,7 +2292,7 @@ fn monitor_go_continues() {
 /// frame 2, then a run to the cycle count of 5 frames, give the frame buffer and the RAM of a
 /// plain run to the same cycle count (criterion 5).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_steps_keep_machine_deterministic() {
     planned();
 }
@@ -2300,7 +2300,7 @@ fn monitor_steps_keep_machine_deterministic() {
 /// Verifies REQ-088: while the monitor is open, `Frontend::step` runs no frame,
 /// the audio sink gets `stop_sound`, and no underrun is counted (criterion 6).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_open_silences_audio() {
     planned();
 }
@@ -2309,7 +2309,7 @@ fn monitor_open_silences_audio() {
 /// program stops the run before that instruction, with `PC` at the address and the line of
 /// REQ-088 criterion 1 (criterion 1).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_breakpoint_stops_before_instruction() {
     planned();
 }
@@ -2318,7 +2318,7 @@ fn monitor_breakpoint_stops_before_instruction() {
 /// the run after the instruction that writes or reads it. The output names the address, the
 /// value and the instruction line (criterion 2).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_watches_stop_after_access() {
     planned();
 }
@@ -2327,7 +2327,7 @@ fn monitor_watches_stop_after_access() {
 /// numbers 1, 2 and 3. `bd 2` deletes the second, and the next `bl` shows the numbers 1 and 2
 /// (criterion 3).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_lists_and_deletes_points() {
     planned();
 }
@@ -2336,7 +2336,7 @@ fn monitor_lists_and_deletes_points() {
 /// `Options::breaks` `[$0600, $E477]`, and the monitor has the two breakpoints before the
 /// first frame (criterion 4).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn break_option_sets_breakpoint() {
     planned();
 }
@@ -2345,7 +2345,7 @@ fn break_option_sets_breakpoint() {
 /// test tape of REQ-643 stops with `PC` = `$0600`, before the first instruction of the boot
 /// program (criterion 5).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_breakpoint_at_boot_tape_start() {
     planned();
 }
@@ -2353,7 +2353,7 @@ fn monitor_breakpoint_at_boot_tape_start() {
 /// Verifies REQ-089: with no breakpoints and no watches, `Monitor::active` is
 /// false and the frontend runs the frames with `Machine::run_frame` (criterion 6).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn no_points_use_plain_run() {
     planned();
 }
@@ -2361,7 +2361,7 @@ fn no_points_use_plain_run() {
 /// Verifies REQ-090: the command `x` shows `PC`, `A`, `X`, `Y`, `S` and `P` in the
 /// format of REQ-086 criterion 1, and the scan line and the horizontal position (criterion 1).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_shows_registers() {
     planned();
 }
@@ -2369,7 +2369,7 @@ fn monitor_shows_registers() {
 /// Verifies REQ-090: `m 0600` shows 8 lines of 16 bytes (the default length 128), in
 /// hexadecimal and in ATASCII; `m 0600 20` shows 2 lines (criterion 2).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_shows_memory() {
     planned();
 }
@@ -2378,7 +2378,7 @@ fn monitor_shows_memory() {
 /// `d E477 3` shows 3, each line at the address of the line before plus its length
 /// (criterion 3).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_disassembles_memory() {
     planned();
 }
@@ -2386,7 +2386,7 @@ fn monitor_disassembles_memory() {
 /// Verifies REQ-090: `e 0600 A9 00` writes the two bytes to RAM, and `r`
 /// changes each of `A`, `X`, `Y`, `S`, `P` and `PC` (criterion 4).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_changes_memory_and_registers() {
     planned();
 }
@@ -2394,7 +2394,7 @@ fn monitor_changes_memory_and_registers() {
 /// Verifies REQ-090: `m D000 2048` and `d D000 100` leave the machine equal
 /// to a copy from before, and `$D500` shows `--` (criterion 5).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_reads_without_side_effects() {
     planned();
 }
@@ -2402,7 +2402,7 @@ fn monitor_reads_without_side_effects() {
 /// Verifies REQ-090: `m G000`, `e 10000 1` and `r Q 1` each give a line
 /// `error: ...` and change nothing (criterion 6).
 #[test]
-#[ignore = "planned: SLICE-11"]
+#[ignore = "planned: #20"]
 fn monitor_rejects_bad_input() {
     planned();
 }
