@@ -1101,7 +1101,7 @@ and 8 use the boot test tape and the key timing of REQ-643 with `AltirraOS`.
 | --- | --- |
 | REQ-600 | `crates/harness/tests/media.rs` `req600_std8k_maps_left_window` (criteria 1, 2), `req600_std16k_maps_both_windows` (3, 4); `media.rs` `standard_mapping` |
 | REQ-604 | `media.rs` `req604_raw_sizes` (1, 2), `req604_raw_bad_sizes` (3); `media.rs` `raw_sizes_select_kind` |
-| REQ-605 | `media.rs` `req605_car_type1` (1), `req605_car_type2` (2), `req605_car_unused_bytes_ignored` (3). The reads use `Cartridge::read`. `src/frontend.rs` unit test `cart_file_car_or_raw` (the `--cart` file is a CAR file if it starts with `CART`). |
+| REQ-605 | `media.rs` `req605_car_type1` (1), `req605_car_type2` (2), `req605_car_unused_bytes_ignored` (3). The reads use `Cartridge::read`. `src/frontend/tests.rs` unit test `cart_file_car_or_raw` (the `--cart` file is a CAR file if it starts with `CART`). |
 | REQ-606 | `media.rs` `req606_car_errors` (1-5), `req606_car_error_order` (6) |
 | REQ-607 | `crates/harness/tests/media.rs` `req607_bank_kept_on_reset_key` (1, 2), `req607_cold_reset_bank0` (3, 4). The test calls `Machine::press_reset` or `Machine::power_on` and then `peek` with no `Machine::run_cycle` between. |
 | REQ-608 | `media.rs` `req608_maxflash1_banks` (1-5, 8), `req608_maxflash8_banks` (6-8); `crates/harness/tests/media.rs` `req608_flash_write_ignored` (9) |
