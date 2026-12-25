@@ -242,6 +242,47 @@ Host keys are `HostKey` values from `src/host_key.rs`; `HostKey::from_scancode` 
 scancodes. The table does not change. A key map file replaces selected host keys of this
 table (REQ-098, REQ-099).
 
+### Game controller (REQ-010)
+
+The user decision for OI-059 (2026-12-24) maps two game controllers to joystick 1 and
+joystick 2, with hotplug. `src/controller.rs` has a pure `ControllerState` with the five
+switches `up`, `down`, `left`, `right` and `fire`. One `ControllerState` holds the input
+of one joystick.
+
+The SDL2 standard controller mapping gives the switches:
+
+- The left stick gives a direction when the magnitude of its axis is at least 16384 (half
+  the axis range). X gives left or right, and Y gives up or down.
+- The D-pad buttons give the four directions.
+- The stick and the D-pad merge: a direction is set when either source sets it.
+- The bottom face button (A) gives `fire`.
+- A controller changes no Atari key, console key or machine control.
+
+`src/window.rs` calls `sdl.game_controller()` and keeps two controller slots in `Input`:
+slot 1 drives joystick 1 and slot 2 drives joystick 2. It handles these SDL2 events:
+
+1. `ControllerDeviceAdded`: open the controller and put it in the lowest free slot. Ignore
+   an add when both slots are full. Ignore a controller that does not open.
+2. `ControllerDeviceRemoved`: remove the controller from its slot and clear the switches
+   of that slot. The other slot does not change.
+3. `ControllerDeviceRemapped`: keep the controller in its slot. SDL2 applies the new
+   mapping.
+4. `ControllerButtonDown`, `ControllerButtonUp`, `ControllerAxisMotion`: change only the
+   switches of the slot with the controller of the event.
+
+`Shared` keeps the controller state in `controllers: Mutex<[ControllerState; 2]>`. The
+window updates it after the event batch, as it does for the keys. The open controllers
+stay in the window thread; the emulation thread reads no SDL2 object.
+`InputState` has `joystick: JoystickState` for joystick 1 and `joystick2: JoystickState`
+for joystick 2. `InputState::from_input(keys, controllers: &[ControllerState; 2],
+previous)` merges host keys and controllers into the two joysticks. A host key and a
+controller switch merge: a switch is set when either source sets it. `from_keys` stays as
+a wrapper with empty controllers, so REQ-009, REQ-010 and REQ-017 tests keep their
+behavior. `Frontend::step_with_input(keys, controllers)` calls
+`Machine::set_joystick(0, input.joystick)` and `Machine::set_joystick(1,
+input.joystick2)`. `Frontend::step(keys)` calls it with empty controllers.
+`src/frontend.rs` stays at or below 2128 lines (REQ-059).
+
 ### Key map file (REQ-098, REQ-099)
 
 `--keymap <file>` sets `Options::keymap: Option<PathBuf>`. `USAGE` and the README options
@@ -1028,7 +1069,7 @@ file error.
 | REQ-040 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-040.md` |
 | REQ-041 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-041.md` |
 | REQ-009 | `src/keymap.rs` unit tests `every_table_entry_maps`, `every_atari_key_has_a_host_key`; `src/host_key.rs` unit tests `host_keys_have_unique_names`, `sdl_scancodes_map_to_host_keys`; `src/window.rs` unit test `sdl_events_update_host_keys` |
-| REQ-010 | `src/keymap.rs` unit test `joystick_keys` |
+| REQ-010 | `src/keymap.rs` unit tests `joystick_keys` (1, 2), `controller_and_keys_map_two_joysticks` (4); `src/controller.rs` unit test `controller_stick_and_buttons_map_switches` (3); `src/window.rs` unit test `sdl_events_hotplug_controllers` (5) |
 | REQ-017 | `src/keymap.rs` unit test `control_keys` |
 | REQ-017 | `src/frontend.rs` unit test `pause_stops_frames` |
 | REQ-098 | `src/keymap.rs` unit tests `keymap_defaults_without_file` (1), `keymap_parses_bindings_and_comments` (2, 3), `keymap_override_replaces_default` (4), `keymap_none_removes_action` (4), `keymap_rejects_duplicate_host_key` (4, 6), `keymap_rejects_fixed_names` (5), `keymap_rejects_unknown_and_bad_lines` (3, 6), `keymap_names_cover_keys_and_targets` (3); `src/host_key.rs` unit test `host_keys_have_unique_names` (3); `tests/cli.rs` `keymap_option_loads_file` (1, 7), `keymap_bad_file_stops_startup` (6), `keymap_help_lists_option` (7), `keymap_repeated_option_uses_last` (8) |
@@ -1040,8 +1081,9 @@ file error.
 
 ## Open issues
 
-1. Game controller input (OI-059). SDL2 now owns the window and the keyboard. The game
-   controller mapping is pending the user decision in OI-059 (REQ-010).
+1. Game controller input (OI-059). Decided by the user on 2026-12-24: two controllers map
+   to joystick 1 and joystick 2, with hotplug (REQ-010, "Game controller"). Slice 3 of
+   `docs/design/sdl2-migration.md` implements the mapping.
 2. When the Linux frontend becomes a goal again, it needs the X11, Wayland and ALSA
    development packages in CI, a quit key for Linux, a second fire key, and a requirement
    for a host without an audio device.

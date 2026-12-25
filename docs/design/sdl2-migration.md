@@ -1,7 +1,7 @@
 # SDL2 migration plan
 
-Status: implemented for Slices 1 and 2 (2026-12-24). Slice 3 waits for the OI-059 user
-decision, and Slice 4 waits for the user demonstrations.
+Status: implemented for Slices 1 and 2 (2026-12-24). Slice 3 can start after the OI-059
+user decision of 2026-12-24, and Slice 4 waits for the user demonstrations.
 
 ## Scope
 
@@ -45,7 +45,7 @@ must not become longer. Put new code in `src/window.rs` or a new module.
 | REQ-007 | Text unchanged. The window loop moves to SDL2. | User runs the demonstration again: `--frames 600` with window and audio, and `--headless --frames 6000`. Update `docs/verification/REQ-007.md` only with the user's confirmation. |
 | REQ-008 | Text unchanged. Implementation changes from `minifb` to SDL2. | User confirms scale 2, scale 3, title and typing. Update `docs/verification/REQ-008.md` only with the user's confirmation. Add unit test `rgb24_encodes_red_green_blue` to the REQ-008 test plan row. |
 | REQ-009 | Acceptance text unchanged. The host key type is the new `HostKey`, not `minifb::Key`. | Existing `src/keymap.rs` unit tests keep their names. Add `sdl_scancodes_map_to_host_keys` in `src/host_key.rs` to its test plan row. |
-| REQ-010 | Default key mapping unchanged. REQ-010 is amended with the controller mapping after the OI-059 decision (owner answer, 2026-12-24). No new requirement ID range is opened. | Existing `src/keymap.rs` test `joystick_keys` unchanged. New controller tests in the REQ-010 test plan row only after the OI-059 decision. |
+| REQ-010 | Default key mapping unchanged. REQ-010 is amended with the two-controller hotplug mapping (user decision, OI-059, 2026-12-24; owner answer, 2026-12-24). No new requirement ID range is opened. | Existing `src/keymap.rs` test `joystick_keys` unchanged. The REQ-010 test plan row names the new controller tests. |
 | REQ-011 | Text and `cpal` output unchanged. SDL2 audio is not initialized. | User runs the `--audio-stats` demonstration again. Update `docs/verification/REQ-011.md` only with the user's confirmation. |
 | REQ-013 | Headless mode unchanged. `--headless` opens no SDL2 window and no SDL2 audio. | `tests/cli.rs` tests unchanged and pass. |
 | REQ-017 | Default keys unchanged. | Existing `src/keymap.rs` test `control_keys` and `src/frontend.rs` test `pause_stops_frames` unchanged. |
@@ -60,8 +60,8 @@ must not become longer. Put new code in `src/window.rs` or a new module.
 
 No requirement status changes. No new requirement is added. Owner answer (2026-12-24):
 amend REQ-010 to cover the SDL2 controller input, and do not open a new requirement ID
-range for this migration. The controller mapping is a user decision (OI-059), still
-pending.
+range for this migration. The user decision for OI-059 (2026-12-24) is option 4: two game
+controllers map to joystick 1 and joystick 2, with hotplug.
 
 Changes to `docs/design/architecture.md` in Slice 2:
 
@@ -179,8 +179,8 @@ variant. The unit test `messages_name_the_file_and_exit_codes` uses
 thread does now. The emulation thread uses no SDL2 function. `window::run` does this:
 
 1. Call `sdl2::init()`. Map an error to `FrontendError::Window`.
-2. Get `sdl.video()` and `sdl.event_pump()`. Get `sdl.game_controller()` only when OI-059
-   selects controller input (Slice 3).
+2. Get `sdl.video()` and `sdl.event_pump()`. Get `sdl.game_controller()` for the game
+   controller input (REQ-010, Slice 3).
 3. Set the hint `SDL_RENDER_SCALE_QUALITY` to `nearest`.
 4. Create the window with `WindowBuilder::new(&video, title, width as u32, height as u32)`
    and `.allow_highdpi()`. Do not call `.resizable()`. `(width, height)` is
@@ -209,7 +209,7 @@ The main loop polls with `event_pump.poll_iter()` before it shows a frame and be
 | `Event::KeyDown { repeat: true, .. }` | Ignore the auto-repeat. |
 | `Event::KeyUp { scancode, .. }` | Remove the host key from the set. |
 | `Event::TextInput`, `Event::TextEditing` | Ignore. The key map uses keys only. |
-| `Event::Controller*` | Slice 3 only. |
+| `Event::Controller*` | Slice 3 (REQ-010, "Game controller" in `docs/design/architecture.md`). |
 
 The key set goes to `shared.keys` after the event batch. The emulation thread reads a copy
 at the start of each step, as now.
@@ -341,34 +341,38 @@ Files:
 Checks: the commands in "Verification and gates". The tree must build with no `minifb`
 entry in `Cargo.toml` and `Cargo.lock`, and `cargo tree -i minifb` must fail.
 
-### Slice 3: Game controller input (pending the OI-059 user decision)
+### Slice 3: Game controller input
 
-Do not start this slice before the user decides OI-059. The requirement for this slice is
-REQ-010; no new requirement is added. The default plan, if the user chooses option 2 of
-OI-059, is:
+The user decision for OI-059 (2026-12-24) is option 4: two game controllers map to joystick
+1 and joystick 2, with hotplug. The requirement for this slice is REQ-010; no new
+requirement is added. The design is in `docs/design/architecture.md`, "Game controller".
+The plan is:
 
-- `src/controller.rs` (new): a pure `ControllerState` with the five switches of joystick 1
-  (`up`, `down`, `left`, `right`, `fire`) and `apply(axis, value)` / `set_button(button,
-  down)` methods. The mapping has a dead zone at half range for the left stick, the D-pad
-  buttons for directions, and the bottom face button for fire. Unit tests name the mapping
-  in the REQ-010 test plan row.
-- `src/keymap.rs`: `InputState::from_input(keys: &[HostKey], controller: &ControllerState,
-  previous: &Self)` merges the controller switches into joystick 1. `from_keys` stays as a
-  wrapper with an empty controller, so REQ-009, REQ-010 and REQ-017 tests stay valid.
-- `src/frontend.rs`: add `Frontend::step_with_input(keys, controller)`. `step(keys)` calls
-  it with an empty controller. `src/frontend.rs` must stay at or below 2128 lines; if the
-  new wrapper does not fit, move the input helper to a new module first.
-- `src/window.rs`: get `sdl.game_controller()`, open the first controller, handle
-  `ControllerDeviceAdded`, `ControllerDeviceRemoved`, `ControllerDeviceRemapped`,
-  `ControllerButtonDown`, `ControllerButtonUp` and `ControllerAxisMotion`, and clear the
-  controller state on removal. Keep the controller state in `Shared`.
+- `src/controller.rs` (new): a pure `ControllerState` with the five switches of one
+  joystick (`up`, `down`, `left`, `right`, `fire`) and `apply(axis, value)` /
+  `set_button(button, down)` methods. The mapping has a dead zone at half range (magnitude
+  below 16384) for the left stick, the D-pad buttons for directions, and the bottom face
+  button for fire. Unit tests name the mapping in the REQ-010 test plan row.
+- `src/keymap.rs`: `InputState` gets `joystick2: JoystickState`.
+  `InputState::from_input(keys: &[HostKey], controllers: &[ControllerState; 2], previous:
+  &Self)` merges the host keys and the two controllers into joystick 1 and joystick 2.
+  `from_keys` stays as a wrapper with empty controllers, so REQ-009, REQ-010 and REQ-017
+  tests stay valid.
+- `src/frontend.rs`: add `Frontend::step_with_input(keys, controllers)`. `step(keys)` calls
+  it with empty controllers. `apply` calls `Machine::set_joystick(0, ...)` and
+  `Machine::set_joystick(1, ...)`. `src/frontend.rs` must stay at or below 2128 lines; if
+  the new wrapper does not fit, move the input helper to a new module first.
+- `src/window.rs`: get `sdl.game_controller()`, open controllers in the lowest free slot
+  of two slots, handle `ControllerDeviceAdded`, `ControllerDeviceRemoved`,
+  `ControllerDeviceRemapped`, `ControllerButtonDown`, `ControllerButtonUp` and
+  `ControllerAxisMotion`, and clear the slot state on removal. Keep the controller state
+  in `Shared`.
 - `src/lib.rs`: add `pub mod controller;` if the module is used by the frontend.
-- `docs/spec/requirements/REQ-010.md`: amend the requirement and its acceptance criteria
-  with the user decision. Do not add a new requirement ID.
-- `docs/design/architecture.md`: new "Game controller" subsection and test plan names.
+- `docs/spec/requirements/REQ-010.md`: amended with the user decision (done by the OI-059
+  decision). Do not add a new requirement ID.
+- `docs/design/architecture.md`: the "Game controller" subsection and test plan names
+  (added by the controller decision).
 - `docs/design/sdl2-migration.md`: record the decision and the chosen mapping.
-
-If the user chooses option 1 of OI-059, skip this slice and add no controller code.
 
 ### Slice 4: Demonstration, evidence and final gates
 
@@ -413,6 +417,9 @@ The Linux gate commands stay as in `.github/workflows/ci.yml`: the jobs use
 | `rgb24_encodes_red_green_blue` | `src/window.rs` | REQ-008 |
 | Existing `every_table_entry_maps`, `every_atari_key_has_a_host_key` | `src/keymap.rs` | REQ-009 |
 | Existing `joystick_keys` | `src/keymap.rs` | REQ-010 |
+| `controller_stick_and_buttons_map_switches` | `src/controller.rs` | REQ-010 |
+| `controller_and_keys_map_two_joysticks` | `src/keymap.rs` | REQ-010 |
+| `sdl_events_hotplug_controllers` | `src/window.rs` | REQ-010 |
 | Existing `control_keys`, `pause_stops_frames` | `src/keymap.rs`, `src/frontend.rs` | REQ-017 |
 | Existing `messages_name_the_file_and_exit_codes` | `src/error.rs` | updated for `Window(String)` |
 | Existing `headless_writes_screenshot`, filters tests | `tests/cli.rs` | REQ-013, REQ-019 |
@@ -437,11 +444,10 @@ The evidence records `docs/verification/REQ-007.md`, `docs/verification/REQ-008.
 
 ## Open issues
 
-1. **Game controller scope and mapping (OI-059).** The goal names game controller input,
-   and the requirement is REQ-010 (owner answer, 2026-12-24; no new requirement ID range).
-   The controller mapping is a user decision on a question card. Slice 3 stays pending
-   until the user answers. The SDL2 game controller subsystem can be initialized in
-   Slice 2, but no controller event changes machine input before the decision.
+1. **Game controller input (OI-059).** Decided by the user on 2026-12-24: two controllers
+   map to joystick 1 and joystick 2, with hotplug. The requirement is REQ-010 and no new
+   requirement ID range is opened. Slice 3 implements the mapping in this plan and in
+   `docs/design/architecture.md`, "Game controller".
 2. **SDL2 linkage.** The plan uses the system SDL2 with `use-pkgconfig` and Homebrew
    `brew install sdl2 pkg-config`. The alternative is `features = ["bundled",
    "static-link"]`, which needs `cmake` and has no runtime system dependency. The behavior
