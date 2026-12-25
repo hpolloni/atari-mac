@@ -15,7 +15,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use sdl2::GameControllerSubsystem;
 use sdl2::Sdl;
+use sdl2::controller::{Axis, Button, GameController};
 use sdl2::event::{Event, WindowEvent};
 use sdl2::hint;
 use sdl2::pixels::{Color, PixelFormatEnum};
@@ -24,6 +26,7 @@ use sdl2::video::WindowBuilder;
 
 use crate::audio::{AudioOutput, AudioSink};
 use crate::cli::Options;
+use crate::controller::ControllerState;
 use crate::error::FrontendError;
 use crate::frontend::{Flow, FrameAudio as _, Frontend, Pacing, after_step, render, window_size};
 use crate::host_key::HostKey;
@@ -37,6 +40,8 @@ const IDLE: Duration = Duration::from_millis(2);
 struct Shared {
     /// The host keys that are down, from the window.
     keys: Mutex<Vec<HostKey>>,
+    /// The switches of joystick 1 and joystick 2 from the two controller slots (REQ-010).
+    controllers: Mutex<[ControllerState; 2]>,
     /// The last frame to show (frame buffer color bytes), when it is new.
     frame: Mutex<Option<Vec<u8>>>,
     /// The window is closed or failed: the emulation thread stops.
@@ -50,19 +55,57 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The host input that the window received (REQ-009).
+/// One open game controller and the switches of its joystick (REQ-010).
+#[derive(Debug, Clone, Copy)]
+struct Slot {
+    /// The joystick instance id of the controller.
+    id: u32,
+    /// The switches of the joystick.
+    state: ControllerState,
+}
+
+/// The game controllers of the window thread (REQ-010).
+trait Controllers {
+    /// Opens the controller at `joystick_index`; gives its joystick instance id.
+    fn open(&mut self, joystick_index: u32) -> Option<u32>;
+    /// Closes the controller with joystick instance id `instance_id`.
+    fn close(&mut self, instance_id: u32);
+}
+
+/// The SDL2 game controllers that are open (REQ-010).
+struct OpenControllers<'a> {
+    /// The SDL2 game controller subsystem.
+    subsystem: &'a GameControllerSubsystem,
+    /// The open controllers; they close when they leave this list or the run ends.
+    open: Vec<GameController>,
+}
+
+impl Controllers for OpenControllers<'_> {
+    fn open(&mut self, joystick_index: u32) -> Option<u32> {
+        let controller = self.subsystem.open(joystick_index).ok()?;
+        let instance_id = controller.instance_id();
+        self.open.push(controller);
+        Some(instance_id)
+    }
+
+    fn close(&mut self, instance_id: u32) {
+        self.open
+            .retain(|controller| controller.instance_id() != instance_id);
+    }
+}
+
+/// The host input that the window received (REQ-009, REQ-010).
 #[derive(Debug, Default)]
 struct Input {
     /// The host keys that are down.
     keys: Vec<HostKey>,
+    /// The two controller slots; slot 1 drives joystick 1 and slot 2 drives joystick 2.
+    slots: [Option<Slot>; 2],
 }
 
 impl Input {
     /// Applies one SDL2 `event`. Returns `true` when the window must close.
-    ///
-    /// Controller events stay ignored until the game controller decision of OI-059
-    /// (REQ-010, `docs/design/sdl2-migration.md`).
-    fn handle(&mut self, event: &Event) -> bool {
+    fn handle(&mut self, event: &Event, devices: &mut impl Controllers) -> bool {
         match event {
             Event::Quit { .. }
             | Event::Window {
@@ -94,8 +137,83 @@ impl Input {
                 }
                 false
             }
+            Event::ControllerDeviceAdded { which, .. } => {
+                self.add(*which, devices);
+                false
+            }
+            Event::ControllerDeviceRemoved { which, .. } => {
+                self.remove(*which, devices);
+                false
+            }
+            Event::ControllerButtonDown { which, button, .. } => {
+                self.set_button(*which, *button, true);
+                false
+            }
+            Event::ControllerButtonUp { which, button, .. } => {
+                self.set_button(*which, *button, false);
+                false
+            }
+            Event::ControllerAxisMotion {
+                which, axis, value, ..
+            } => {
+                self.apply_axis(*which, *axis, *value);
+                false
+            }
             _ => false,
         }
+    }
+
+    /// Opens the controller of an add event in the lowest free slot, if one is free.
+    fn add(&mut self, joystick_index: u32, devices: &mut impl Controllers) {
+        let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_none()) else {
+            return;
+        };
+        if let Some(id) = devices.open(joystick_index) {
+            *slot = Some(Slot {
+                id,
+                state: ControllerState::default(),
+            });
+        }
+    }
+
+    /// Removes and closes the controller with instance id `id`, and clears its slot.
+    fn remove(&mut self, id: u32, devices: &mut impl Controllers) {
+        if let Some(slot) = self
+            .slots
+            .iter_mut()
+            .find(|slot| slot.as_ref().is_some_and(|slot| slot.id == id))
+        {
+            *slot = None;
+            devices.close(id);
+        }
+    }
+
+    /// Gives the switches of the slot with controller instance id `id`.
+    fn slot_state(&mut self, id: u32) -> Option<&mut ControllerState> {
+        self.slots.iter_mut().find_map(|slot| {
+            let slot = slot.as_mut()?;
+            (slot.id == id).then_some(&mut slot.state)
+        })
+    }
+
+    /// Sets or clears a button switch of the slot with controller instance id `id`.
+    fn set_button(&mut self, id: u32, button: Button, down: bool) {
+        if let Some(state) = self.slot_state(id) {
+            state.set_button(button, down);
+        }
+    }
+
+    /// Applies an axis value to the slot with controller instance id `id`.
+    fn apply_axis(&mut self, id: u32, axis: Axis, value: i16) {
+        if let Some(state) = self.slot_state(id) {
+            state.apply(axis, value);
+        }
+    }
+
+    /// The switches of joystick 1 and joystick 2 from the two controller slots (REQ-010).
+    fn controllers(&self) -> [ControllerState; 2] {
+        self.slots
+            .map(|slot| slot.map_or_else(ControllerState::default, |slot| slot.state))
     }
 }
 
@@ -119,9 +237,13 @@ fn open_canvas(
 }
 
 /// Applies the SDL2 `events`. Returns `true` when the window must close.
-fn process_events(events: impl IntoIterator<Item = Event>, input: &mut Input) -> bool {
+fn process_events(
+    events: impl IntoIterator<Item = Event>,
+    input: &mut Input,
+    devices: &mut impl Controllers,
+) -> bool {
     for event in events {
-        if input.handle(&event) {
+        if input.handle(&event, devices) {
             return true;
         }
     }
@@ -191,6 +313,11 @@ pub fn run(
     let height_u32 = u32::try_from(height).unwrap_or(u32::MAX);
     let sdl = sdl2::init().map_err(FrontendError::Window)?;
     let mut event_pump = sdl.event_pump().map_err(FrontendError::Window)?;
+    let game_controller = sdl.game_controller().map_err(FrontendError::Window)?;
+    let mut devices = OpenControllers {
+        subsystem: &game_controller,
+        open: Vec::new(),
+    };
     let mut canvas = open_canvas(&sdl, title, width_u32, height_u32)?;
     let texture_creator = canvas.texture_creator();
     let mut texture = texture_creator
@@ -210,10 +337,11 @@ pub fn run(
         let mut input = Input::default();
         let mut shown = Ok(());
         while !emulation.is_finished() {
-            if process_events(event_pump.poll_iter(), &mut input) {
+            if process_events(event_pump.poll_iter(), &mut input, &mut devices) {
                 break;
             }
             lock(&shared.keys).clone_from(&input.keys);
+            *lock(&shared.controllers) = input.controllers();
             let frame = lock(&shared.frame).take();
             if let Some(frame) = frame {
                 render(&frame, standard, filters, scale, &mut buffer);
@@ -270,9 +398,10 @@ fn emulate(
     let mut keys = Vec::new();
     while !shared.stop.load(Ordering::Relaxed) && frames.is_none_or(|n| frontend.frames_run() < n) {
         keys.clone_from(&lock(&shared.keys));
+        let controllers = *lock(&shared.controllers);
         let frames_before = frontend.frames_run();
         let t0 = Instant::now();
-        if frontend.step(&keys)? == Flow::Quit {
+        if frontend.step_with_input(&keys, &controllers)? == Flow::Quit {
             break;
         }
         let t1 = Instant::now();
@@ -301,11 +430,100 @@ fn emulate(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use sdl2::controller::{Axis, Button};
     use sdl2::event::{Event, WindowEvent};
     use sdl2::keyboard::{Mod, Scancode};
 
-    use super::{Input, process_events, rgb24};
+    use super::{Controllers, Input, Shared, emulate, lock, process_events, rgb24};
+    use crate::audio::AudioOutput;
+    use crate::controller::ControllerState;
+    use crate::frontend::Frontend;
     use crate::host_key::HostKey;
+    use atari_core::{Machine, MachineConfig, VideoStandard};
+
+    /// A fake set of controller devices for the event tests (REQ-010).
+    #[derive(Debug, Default)]
+    struct FakeControllers {
+        /// The joystick indexes that `open` received.
+        opened: Vec<u32>,
+        /// The joystick instance ids that `close` received.
+        closed: Vec<u32>,
+        /// The joystick indexes whose `open` fails.
+        fail: Vec<u32>,
+    }
+
+    impl Controllers for FakeControllers {
+        fn open(&mut self, joystick_index: u32) -> Option<u32> {
+            self.opened.push(joystick_index);
+            if self.fail.contains(&joystick_index) {
+                return None;
+            }
+            Some(joystick_index + 100)
+        }
+
+        fn close(&mut self, instance_id: u32) {
+            self.closed.push(instance_id);
+        }
+    }
+
+    /// One SDL2 `ControllerDeviceAdded` event for `which`.
+    fn controller_added(which: u32) -> Event {
+        Event::ControllerDeviceAdded {
+            timestamp: 0,
+            which,
+        }
+    }
+
+    /// One SDL2 `ControllerDeviceRemoved` event for `which`.
+    fn controller_removed(which: u32) -> Event {
+        Event::ControllerDeviceRemoved {
+            timestamp: 0,
+            which,
+        }
+    }
+
+    /// One SDL2 controller button event for `which` and `button`.
+    fn controller_button(which: u32, button: Button, down: bool) -> Event {
+        if down {
+            Event::ControllerButtonDown {
+                timestamp: 0,
+                which,
+                button,
+            }
+        } else {
+            Event::ControllerButtonUp {
+                timestamp: 0,
+                which,
+                button,
+            }
+        }
+    }
+
+    /// One SDL2 `ControllerAxisMotion` event for `which`, `axis` and `value`.
+    fn controller_axis(which: u32, axis: Axis, value: i16) -> Event {
+        Event::ControllerAxisMotion {
+            timestamp: 0,
+            which,
+            axis,
+            value,
+        }
+    }
+
+    /// Applies `events` to `input` with the fake controller devices.
+    fn send(
+        input: &mut Input,
+        devices: &mut FakeControllers,
+        events: impl IntoIterator<Item = Event>,
+    ) -> bool {
+        process_events(events, input, devices)
+    }
+
+    /// Applies `events` to `input` with no controller devices.
+    fn send_keys(input: &mut Input, events: impl IntoIterator<Item = Event>) -> bool {
+        send(input, &mut FakeControllers::default(), events)
+    }
 
     /// One SDL2 `KeyDown` event for `scancode` with the auto-repeat flag `repeat`.
     fn key_down(scancode: Option<Scancode>, repeat: bool) -> Event {
@@ -359,46 +577,41 @@ mod tests {
     fn sdl_events_update_host_keys() {
         let mut input = Input::default();
         assert!(
-            process_events([Event::Quit { timestamp: 0 }], &mut input),
+            send_keys(&mut input, [Event::Quit { timestamp: 0 }]),
             "Quit closes the window"
         );
         assert!(
-            process_events([window(WindowEvent::Close)], &mut input),
+            send_keys(&mut input, [window(WindowEvent::Close)]),
             "Close closes the window"
         );
+        let text = Event::TextInput {
+            timestamp: 0,
+            window_id: 0,
+            text: "x".to_owned(),
+        };
+        assert!(!send_keys(&mut input, [text]), "text input is ignored");
         assert!(
-            !process_events(
-                [Event::TextInput {
-                    timestamp: 0,
-                    window_id: 0,
-                    text: "x".to_owned(),
-                }],
-                &mut input,
-            ),
-            "text input is ignored"
-        );
-        assert!(
-            !process_events([key_down(Some(Scancode::A), false)], &mut input),
+            !send_keys(&mut input, [key_down(Some(Scancode::A), false)]),
             "a key down does not close the window"
         );
         assert_eq!(input.keys, [HostKey::A], "A is down");
         assert!(
-            !process_events([key_down(Some(Scancode::A), true)], &mut input),
+            !send_keys(&mut input, [key_down(Some(Scancode::A), true)]),
             "an auto-repeat does not close the window"
         );
         assert_eq!(input.keys, [HostKey::A], "an auto-repeat adds no key");
         assert!(
-            !process_events([key_down(Some(Scancode::A), false)], &mut input),
+            !send_keys(&mut input, [key_down(Some(Scancode::A), false)]),
             "a second key down does not close the window"
         );
         assert_eq!(input.keys, [HostKey::A], "a held key is added only once");
         assert!(
-            !process_events([key_down(Some(Scancode::PrintScreen), false)], &mut input),
+            !send_keys(&mut input, [key_down(Some(Scancode::PrintScreen), false)]),
             "an unknown scancode does not close the window"
         );
         assert_eq!(input.keys, [HostKey::A], "an unknown scancode adds no key");
         assert!(
-            !process_events([key_down(Some(Scancode::LShift), false)], &mut input),
+            !send_keys(&mut input, [key_down(Some(Scancode::LShift), false)]),
             "a second key down does not close the window"
         );
         assert_eq!(
@@ -407,7 +620,7 @@ mod tests {
             "two keys are down"
         );
         assert!(
-            !process_events([key_up(Some(Scancode::A))], &mut input),
+            !send_keys(&mut input, [key_up(Some(Scancode::A))]),
             "a key up does not close the window"
         );
         assert_eq!(
@@ -416,7 +629,7 @@ mod tests {
             "a key up removes only its key"
         );
         assert!(
-            !process_events([key_up(Some(Scancode::PrintScreen))], &mut input),
+            !send_keys(&mut input, [key_up(Some(Scancode::PrintScreen))]),
             "an unknown key up does not close the window"
         );
         assert_eq!(
@@ -425,19 +638,233 @@ mod tests {
             "an unknown key up changes no key"
         );
         assert!(
-            !process_events([window(WindowEvent::FocusLost)], &mut input),
+            !send_keys(&mut input, [window(WindowEvent::FocusLost)]),
             "a focus loss does not close the window"
         );
         assert!(input.keys.is_empty(), "a focus loss clears all keys");
         assert!(
-            process_events(
+            send_keys(
+                &mut input,
                 [
                     key_down(Some(Scancode::B), false),
                     window(WindowEvent::Close),
-                ],
-                &mut input,
+                ]
             ),
             "Close stops the event batch"
         );
+    }
+
+    /// Two added controllers take slot 1 and slot 2, a third controller changes no joystick,
+    /// and a remap keeps the slots.
+    fn hotplug_two_slots() {
+        let mut input = Input::default();
+        let mut devices = FakeControllers::default();
+        assert!(
+            !send(&mut input, &mut devices, [controller_added(0)]),
+            "the first add does not close the window"
+        );
+        assert_eq!(devices.opened, [0], "the first controller opens");
+        assert!(
+            !send(&mut input, &mut devices, [controller_added(1)]),
+            "the second add does not close the window"
+        );
+        assert_eq!(devices.opened, [0, 1], "the second controller opens");
+        let events = [
+            controller_axis(100, Axis::LeftX, 20_000),
+            controller_button(100, Button::A, true),
+            controller_axis(101, Axis::LeftY, -20_000),
+        ];
+        assert!(
+            !send(&mut input, &mut devices, events),
+            "the controller events do not close the window"
+        );
+        let mut first = ControllerState::default();
+        first.right = true;
+        first.fire = true;
+        let mut second = ControllerState::default();
+        second.up = true;
+        assert_eq!(
+            input.controllers(),
+            [first, second],
+            "the controllers map to joystick 1 and joystick 2"
+        );
+        assert!(
+            !send(&mut input, &mut devices, [controller_added(2)]),
+            "the third add does not close the window"
+        );
+        assert_eq!(
+            devices.opened,
+            [0, 1],
+            "full slots do not open a third controller"
+        );
+        assert!(
+            !send(
+                &mut input,
+                &mut devices,
+                [controller_button(102, Button::A, true)]
+            ),
+            "the third controller event does not close the window"
+        );
+        assert_eq!(
+            input.controllers(),
+            [first, second],
+            "the third controller changes no joystick"
+        );
+        assert!(
+            !send(
+                &mut input,
+                &mut devices,
+                [Event::ControllerDeviceRemapped {
+                    timestamp: 0,
+                    which: 100,
+                }]
+            ),
+            "a remap does not close the window"
+        );
+        assert_eq!(
+            input.controllers(),
+            [first, second],
+            "a remap keeps the controller in its slot"
+        );
+    }
+
+    /// A removal clears only its slot, a new controller takes the lowest free slot, and
+    /// button and axis events change the switches of their slot.
+    fn hotplug_remove_and_reuse() {
+        let mut input = Input::default();
+        let mut devices = FakeControllers::default();
+        assert!(!send(
+            &mut input,
+            &mut devices,
+            [controller_added(0), controller_added(1)]
+        ));
+        let events = [
+            controller_axis(100, Axis::LeftX, 20_000),
+            controller_button(100, Button::A, true),
+            controller_axis(101, Axis::LeftY, -20_000),
+        ];
+        assert!(!send(&mut input, &mut devices, events));
+        let mut second = ControllerState::default();
+        second.up = true;
+        assert!(
+            !send(&mut input, &mut devices, [controller_removed(100)]),
+            "a removal does not close the window"
+        );
+        assert_eq!(devices.closed, [100], "the removed controller closes");
+        assert_eq!(
+            input.controllers(),
+            [ControllerState::default(), second],
+            "a removal clears only its joystick port"
+        );
+        assert!(
+            !send(&mut input, &mut devices, [controller_added(2)]),
+            "a new add does not close the window"
+        );
+        assert_eq!(
+            devices.opened,
+            [0, 1, 2],
+            "a controller takes the lowest free slot"
+        );
+        assert_eq!(
+            input.controllers()[0],
+            ControllerState::default(),
+            "the new slot starts with no switch"
+        );
+        let events = [
+            controller_button(102, Button::A, true),
+            controller_axis(102, Axis::LeftY, 20_000),
+        ];
+        assert!(!send(&mut input, &mut devices, events));
+        assert!(input.controllers()[0].fire, "button A gives fire");
+        assert!(input.controllers()[0].down, "the left stick gives down");
+        let events = [
+            controller_button(102, Button::A, false),
+            controller_axis(102, Axis::LeftY, 0),
+        ];
+        assert!(!send(&mut input, &mut devices, events));
+        assert_eq!(
+            input.controllers()[0],
+            ControllerState::default(),
+            "the release events clear the switches"
+        );
+        assert!(
+            !send(
+                &mut input,
+                &mut devices,
+                [controller_button(999, Button::A, true)]
+            ),
+            "an unknown controller does not close the window"
+        );
+        assert_eq!(
+            input.controllers()[0],
+            ControllerState::default(),
+            "an unknown controller changes no switch"
+        );
+    }
+
+    /// A controller that does not open takes no slot.
+    fn hotplug_failed_open() {
+        let mut failed = FakeControllers::default();
+        failed.fail.push(5);
+        let mut input = Input::default();
+        assert!(
+            !send(
+                &mut input,
+                &mut failed,
+                [controller_added(5), controller_button(105, Button::A, true)]
+            ),
+            "a failed open does not close the window"
+        );
+        assert_eq!(failed.opened, [5], "the failing controller is tried");
+        assert_eq!(
+            input.controllers(),
+            [ControllerState::default(); 2],
+            "a failed open takes no slot"
+        );
+    }
+
+    /// Runs `emulate` for two frames and checks that controller 2 reaches the machine.
+    fn emulate_applies_controller_input() {
+        let machine = Machine::new(MachineConfig {
+            os_rom: vec![0xEA; 0x4000],
+            basic_rom: None,
+            cartridge: None,
+            disk: None,
+            fast_sio: false,
+            fast_tape: false,
+            tape: None,
+            standard: VideoStandard::Ntsc,
+            audio_sample_rate: 48_000,
+        })
+        .unwrap();
+        let mut frontend = Frontend::new(machine);
+        let shared = Shared::default();
+        let mut controllers = [ControllerState::default(); 2];
+        controllers[1].fire = true;
+        *lock(&shared.controllers) = controllers;
+        let audio = AudioOutput::off("test").sink();
+        let elapsed = emulate(&mut frontend, &shared, &audio, Some(2), false).unwrap();
+        assert!(elapsed > Duration::ZERO, "the elapsed time is not zero");
+        assert_eq!(
+            frontend.frames_run(),
+            2,
+            "the emulation loop runs the frames"
+        );
+        assert_eq!(
+            frontend.machine().peek(0xD011),
+            0,
+            "controller 2 fire reaches trigger 1"
+        );
+    }
+
+    /// The SDL2 controller events handle hotplug and the switches of two controllers.
+    ///
+    /// Verifies REQ-010
+    #[test]
+    fn sdl_events_hotplug_controllers() {
+        hotplug_two_slots();
+        hotplug_remove_and_reuse();
+        hotplug_failed_open();
+        emulate_applies_controller_input();
     }
 }

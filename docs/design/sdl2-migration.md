@@ -1,7 +1,7 @@
 # SDL2 migration plan
 
-Status: implemented for Slices 1 and 2 (2026-12-24). Slice 3 can start after the OI-059
-user decision of 2026-12-24, and Slice 4 waits for the user demonstrations.
+Status: implemented for Slices 1, 2 and 3 (2026-12-24). Slice 4 waits for the user
+demonstrations.
 
 ## Scope
 

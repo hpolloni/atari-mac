@@ -9,6 +9,7 @@ use std::io::BufWriter;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::controller::ControllerState;
 use crate::host_key::HostKey;
 use atari_core::debug::RunEnd;
 use atari_core::gtia::{ConsoleKeys, FRAME_HEIGHT, FRAME_WIDTH};
@@ -24,9 +25,8 @@ use crate::keymap::InputState;
 use crate::logging::FRONTEND_TARGET;
 use crate::trace::{TraceOutput, TraceWriter};
 
-/// Sends one record of the category `frontend` (REQ-085 criterion 3) with the frame count
-/// and the cycle count of `machine` at the call: the counts at the start of the frame that
-/// comes next.
+/// Sends one record of the category `frontend` (REQ-085 criterion 3) with the frame count and the
+/// cycle count of `machine` at the call: the counts at the start of the frame that comes next.
 fn record(machine: &Machine, message: &str) {
     log::info!(
         target: FRONTEND_TARGET,
@@ -81,9 +81,7 @@ fn read(path: &Path) -> Result<Vec<u8>, FrontendError> {
 
 /// A cartridge from the bytes of a `--cart` file: a CAR file if it starts with `CART`
 /// (REQ-605, REQ-606), else a raw image (REQ-604).
-///
 /// # Errors
-///
 /// The [`MediaError`] of the CAR or raw image.
 pub fn cartridge_from_file(bytes: Vec<u8>) -> Result<Cartridge, MediaError> {
     if bytes.starts_with(b"CART") {
@@ -94,9 +92,7 @@ pub fn cartridge_from_file(bytes: Vec<u8>) -> Result<Cartridge, MediaError> {
 }
 
 /// Reads and parses the executable file of `--xex` (REQ-012, REQ-610, REQ-611).
-///
 /// # Errors
-///
 /// [`FrontendError::Read`] when the file cannot be read, and [`FrontendError::Media`] when
 /// it is not a valid XEX file.
 pub fn load_xex(path: &Path) -> Result<Xex, FrontendError> {
@@ -128,19 +124,16 @@ pub fn xex_warnings(xex: &Xex) -> Vec<String> {
     warnings
 }
 
-/// Creates the machine from the ROM and media files of `options` (REQ-004, REQ-012), with
-/// the audio sample rate `sample_rate` (the rate of the audio stream, REQ-011).
-///
+/// Creates the machine from the ROM and media files of `options` (REQ-004, REQ-012), with the audio
+/// sample rate `sample_rate` (the rate of the audio stream, REQ-011).
 /// # Errors
-///
-/// [`FrontendError::Read`] when a file cannot be read, [`FrontendError::Rom`] for a ROM
-/// with the wrong size and [`FrontendError::Media`] for a cartridge, an executable or a disk
-/// image that is not valid. With `--xex`, the machine starts the executable
-/// ([`Machine::start_xex`], REQ-612). With `--cas`, the machine boots the tape
-/// ([`Machine::start_tape`], REQ-081): START is held from the cold reset until frame 60.
-/// With `--no-basic` and no `--xex`, the machine also holds OPTION from the cold reset
-/// until frame 60 ([`Machine::hold_start_keys`], REQ-093), so the OS boots with BASIC off.
-/// `start_xex` holds OPTION itself.
+/// [`FrontendError::Read`] when a file cannot be read, [`FrontendError::Rom`] for a ROM with the
+/// wrong size and [`FrontendError::Media`] for a cartridge, an executable or a disk image that is
+/// not valid. With `--xex`, the machine starts the executable ([`Machine::start_xex`], REQ-612).
+/// With `--cas`, the machine boots the tape ([`Machine::start_tape`], REQ-081): START is held from
+/// the cold reset until frame 60. With `--no-basic` and no `--xex`, the machine also holds OPTION
+/// from the cold reset until frame 60 ([`Machine::hold_start_keys`], REQ-093), so the OS boots with
+/// BASIC off. `start_xex` holds OPTION itself.
 pub fn load_machine(options: &Options, sample_rate: u32) -> Result<Machine, FrontendError> {
     let os_rom = read(&options.os)?;
     let basic_rom = read(&options.basic)?;
@@ -259,9 +252,8 @@ pub fn convert_row(
     }
 }
 
-/// Converts the frame buffer to `0x00RRGGBB` pixels with `filters` and scales it by
-/// `scale`: each frame buffer pixel becomes a block of `scale` x `scale` pixels in `out`
-/// (REQ-008).
+/// Converts the frame buffer to `0x00RRGGBB` pixels with `filters` and scales it by `scale`: each
+/// frame buffer pixel becomes a block of `scale` x `scale` pixels in `out` (REQ-008).
 pub fn render(
     frame: &[u8],
     standard: VideoStandard,
@@ -288,7 +280,6 @@ pub fn render(
 /// output of [`convert_row`]: `palette::rgb` of the frame buffer byte without a filter.
 ///
 /// # Errors
-///
 /// [`FrontendError::Screenshot`] when the file cannot be written.
 pub fn write_png(
     path: &Path,
@@ -546,17 +537,27 @@ impl Frontend {
         Ok(())
     }
 
-    /// One host frame: sends the host keys that are down to the machine, then runs one
-    /// frame unless the emulation is paused. While a BASIC program is typed, only quit
-    /// has an effect, and the frame always runs.
+    /// One host frame with no game controller input.
     ///
     /// # Errors
-    ///
     /// [`FrontendError::BasicNotStarted`] when the typist does not see the `Ready` prompt.
     pub fn step(&mut self, keys: &[HostKey]) -> Result<Flow, FrontendError> {
+        self.step_with_input(keys, &[ControllerState::default(); 2])
+    }
+
+    /// One host frame: sends the host keys and game controllers to the machine, then runs
+    /// one frame unless paused. While a BASIC program is typed, only quit has an effect.
+    ///
+    /// # Errors
+    /// [`FrontendError::BasicNotStarted`] when the typist does not see the `Ready` prompt.
+    pub fn step_with_input(
+        &mut self,
+        keys: &[HostKey],
+        controllers: &[ControllerState; 2],
+    ) -> Result<Flow, FrontendError> {
         self.audio.clear();
         self.media_turbo = false;
-        let input = InputState::from_keys(keys, &self.input);
+        let input = InputState::from_input(keys, controllers, &self.input);
         if input.quit {
             return Ok(Flow::Quit);
         }
@@ -572,9 +573,7 @@ impl Frontend {
     }
 
     /// Runs `frames` frames without input (headless mode, REQ-013).
-    ///
     /// # Errors
-    ///
     /// [`FrontendError::BasicNotStarted`] when the typist does not see the `Ready` prompt.
     pub fn run_frames(&mut self, frames: u64) -> Result<(), FrontendError> {
         for _ in 0..frames {
@@ -601,6 +600,7 @@ impl Frontend {
         machine.set_break(input.break_key);
         machine.set_console_keys(input.console);
         machine.set_joystick(0, input.joystick);
+        machine.set_joystick(1, input.joystick2);
         if input.reset && !previous.reset {
             machine.press_reset();
         }
@@ -710,12 +710,11 @@ pub struct AfterFrame {
 
 /// The frame pacing of the window: real time or turbo.
 ///
-/// Real time is [`Pacer`] (REQ-007). When a frame ends late (for example because the
-/// window update waited for the display), the window does not show the next frame, so
-/// that the frames catch up; it still shows a frame each [`TURBO_PRESENT_INTERVAL`]. Turbo
-/// is used while a BASIC program is typed (REQ-080 criterion 7). In turbo, the frames run
-/// without a wait, and the window shows a frame each [`TURBO_PRESENT_INTERVAL`] of host
-/// time.
+/// Real time is [`Pacer`] (REQ-007). When a frame ends late (for example because the window update
+/// waited for the display), the window does not show the next frame, so that the frames catch up;
+/// it still shows a frame each [`TURBO_PRESENT_INTERVAL`]. Turbo is used while a BASIC program is
+/// typed (REQ-080 criterion 7). In turbo, the frames run without a wait, and the window shows a
+/// frame each [`TURBO_PRESENT_INTERVAL`] of host time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pacing {
     /// The video standard, for a new [`Pacer`] after turbo.
@@ -777,8 +776,7 @@ impl Pacing {
     }
 }
 
-/// The audio output as the frame loop sees it ([`AudioSink`], or a fake device in the
-/// tests).
+/// The audio output as the frame loop sees it ([`AudioSink`], or a fake device in the tests).
 pub trait FrameAudio {
     /// Sends the samples of one frame ([`AudioSink::push`]).
     fn send_frame(&mut self, samples: &[f32]);
@@ -855,6 +853,7 @@ mod tests {
     use crate::audio::{MAX_CORRECTION, SampleRing};
     use crate::bas::{CH, READY_TIMEOUT_FRAMES, Typist, program_codes};
     use crate::cli::Options;
+    use crate::controller::ControllerState;
     use crate::error::FrontendError;
 
     fn machine() -> Machine {
@@ -1068,6 +1067,11 @@ mod tests {
         assert_eq!(frontend.machine().peek(0xD010), 1, "trigger released");
         step(&mut frontend, &[HostKey::LeftAlt]);
         assert_eq!(frontend.machine().peek(0xD010), 0, "trigger pressed");
+        let mut ctrls = [ControllerState::default(); 2];
+        ctrls[1].fire = true;
+        let flow = frontend.step_with_input(&[], &ctrls).unwrap();
+        assert_eq!(flow, Flow::Continue, "controller 2");
+        assert_eq!(frontend.machine().peek(0xD011), 0, "trigger 1 pressed");
         frontend.machine_mut().poke_ram(0x1234, 0x99);
         step(&mut frontend, &[HostKey::F10]);
         assert_eq!(
@@ -1321,12 +1325,11 @@ mod tests {
         }
     }
 
-    /// Verifies REQ-007: 600 frames take 600 frame periods of host time (10.013 s NTSC,
-    /// 12.034 s PAL) within 1 percent, with the audio level correction on (a device at
-    /// the nominal rate, at 0.2 percent off, and with callbacks of 2048 samples), and
-    /// exactly without audio samples (criterion 1, with a fake clock). A window update
-    /// that takes 15 ms (frame and update longer than one frame period) does not slow
-    /// the emulation: the late frames are not shown.
+    /// Verifies REQ-007: 600 frames take 600 frame periods of host time (10.013 s NTSC, 12.034 s
+    /// PAL) within 1 percent, with the audio level correction on (a device at the nominal rate, at
+    /// 0.2 percent off, and with callbacks of 2048 samples), and exactly without audio samples
+    /// (criterion 1, with a fake clock). A window update that takes 15 ms (frame and update longer
+    /// than one frame period) does not slow the emulation: the late frames are not shown.
     #[test]
     fn paced_frames_keep_the_frame_rate() {
         for standard in [VideoStandard::Ntsc, VideoStandard::Pal] {
@@ -1384,12 +1387,11 @@ mod tests {
         }
     }
 
-    /// Verifies REQ-011: with the samples of each frame in the ring and the level
-    /// correction of the frame wait, the device callbacks have no underrun at real-time
-    /// speed: for 10 s and for 10 minutes, at the nominal device rate and with a device
-    /// clock 0.2 percent fast or slow (criterion 1, with a fake clock and a fake device).
-    /// Without samples (the core before POKEY audio), nothing blocks and no underrun is
-    /// counted.
+    /// Verifies REQ-011: with the samples of each frame in the ring and the level correction of the
+    /// frame wait, the device callbacks have no underrun at real-time speed: for 10 s and for 10
+    /// minutes, at the nominal device rate and with a device clock 0.2 percent fast or slow
+    /// (criterion 1, with a fake clock and a fake device). Without samples (the core before POKEY
+    /// audio), nothing blocks and no underrun is counted.
     #[test]
     fn audio_ring_has_no_underruns() {
         for (frames, dev_rate, chunk) in [
@@ -1623,8 +1625,7 @@ mod tests {
         Tape::from_cas(&file).unwrap()
     }
 
-    /// The motor byte of frame `frame` of the turbo tests: off, then on in frames 20-139,
-    /// then off.
+    /// The motor byte of frame `frame` of the turbo tests: off, then on in frames 20-139, then off.
     const fn motor_at(frame: u32) -> u8 {
         if frame >= 20 && frame < 140 {
             MOTOR_ON
@@ -1945,11 +1946,10 @@ mod tests {
         )
     }
 
-    /// Verifies REQ-095: with the boot test disk ([`boot_disk`]) and the SIOV shortcut off, a
-    /// frame that starts while D1: takes part in a transfer or within 30 frames after the
-    /// end of the last transfer runs in turbo (no wait) with the cause `DiskDrive`, and a
-    /// frame that starts later has the real-time pacing of REQ-007 (criteria 1 and 2, fake
-    /// clock).
+    /// Verifies REQ-095: with the boot test disk ([`boot_disk`]) and the SIOV shortcut off, a frame
+    /// that starts while D1: takes part in a transfer or within 30 frames after the end of the last
+    /// transfer runs in turbo (no wait) with the cause `DiskDrive`, and a frame that starts later
+    /// has the real-time pacing of REQ-007 (criteria 1 and 2, fake clock).
     #[test]
     fn disk_turbo_follows_transfers() {
         let mut frontend = Frontend::new(disk_machine(Some(boot_disk())));

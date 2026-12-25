@@ -7,6 +7,7 @@
 //! | [`audio`] | The audio output: the ring buffer, the frame wait correction, the `cpal` stream (REQ-011) |
 //! | [`cli`] | The command line |
 //! | [`bas`] | A BASIC program from a text file, typed at the `Ready` prompt (REQ-080) |
+//! | [`controller`] | One game controller mapped to one Atari joystick (REQ-010) |
 //! | [`host_key`] | Host keys and their SDL2 scancodes (REQ-009, REQ-098) |
 //! | [`keymap`] | Host key to Atari key (REQ-009, REQ-010, REQ-017) |
 //! | [`logging`] | The log output of `--log` (REQ-085) |
@@ -19,6 +20,7 @@
 pub mod audio;
 pub mod bas;
 pub mod cli;
+pub mod controller;
 pub mod error;
 pub mod frontend;
 pub mod host_key;

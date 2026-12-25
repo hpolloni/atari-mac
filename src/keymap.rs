@@ -9,6 +9,7 @@
 //! types `<`, which is the unshifted Atari `<` key. For letters and for the other keys,
 //! the Atari SHIFT state follows the host Shift keys.
 
+use crate::controller::ControllerState;
 use crate::host_key::HostKey;
 use atari_core::JoystickState;
 use atari_core::gtia::ConsoleKeys;
@@ -244,6 +245,8 @@ pub struct InputState {
     pub console: ConsoleKeys,
     /// Joystick 1.
     pub joystick: JoystickState,
+    /// Joystick 2.
+    pub joystick2: JoystickState,
     /// The RESET key is down.
     pub reset: bool,
     /// The cold reset key is down.
@@ -255,11 +258,21 @@ pub struct InputState {
 }
 
 impl InputState {
-    /// Maps the host keys that are down. `previous` is the state of the last frame: when
-    /// two Atari keys are down, a key that went down in this frame wins, so that fast
-    /// typing with overlapping keys gives each key.
+    /// Maps the host keys that are down, with no game controller input.
     #[must_use]
     pub fn from_keys(keys: &[HostKey], previous: &Self) -> Self {
+        Self::from_input(keys, &[ControllerState::default(); 2], previous)
+    }
+
+    /// Maps the host keys and the two game controllers that are down. `previous` is the
+    /// state of the last frame: when two Atari keys are down, a key that went down in this
+    /// frame wins, so that fast typing with overlapping keys gives each key.
+    #[must_use]
+    pub fn from_input(
+        keys: &[HostKey],
+        controllers: &[ControllerState; 2],
+        previous: &Self,
+    ) -> Self {
         let mods = Modifiers {
             shift: keys
                 .iter()
@@ -301,6 +314,8 @@ impl InputState {
             .find(|code| !previous.held.contains(code))
             .or_else(|| previous.key.filter(|code| state.held.contains(code)))
             .or_else(|| state.held.first().copied());
+        merge_controller(&mut state.joystick, controllers[0]);
+        merge_controller(&mut state.joystick2, controllers[1]);
         state
     }
 
@@ -316,9 +331,19 @@ impl InputState {
     }
 }
 
+/// Merges the switches of one controller into a joystick (REQ-010).
+const fn merge_controller(stick: &mut JoystickState, controller: ControllerState) {
+    stick.up |= controller.up;
+    stick.down |= controller.down;
+    stick.left |= controller.left;
+    stick.right |= controller.right;
+    stick.fire |= controller.fire;
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Action, ConsoleKey, HostKey, InputState, Modifiers, Stick, map_key};
+    use crate::controller::ControllerState;
     use atari_core::JoystickState;
     use atari_core::keyboard::{CONTROL, RETURN, SHIFT};
 
@@ -821,5 +846,76 @@ mod tests {
         );
         let none = InputState::from_keys(&[], &a);
         assert_eq!(none.key, None, "all keys up");
+    }
+
+    /// The controller in slot 1 gives joystick 1 switches, the controller in slot 2 gives
+    /// joystick 2 switches, and a host key and a controller switch can set the same joystick.
+    ///
+    /// Verifies REQ-010
+    #[test]
+    fn controller_and_keys_map_two_joysticks() {
+        let previous = InputState::default();
+        let mut first = ControllerState::default();
+        first.up = true;
+        first.fire = true;
+        let mut second = ControllerState::default();
+        second.down = true;
+        second.right = true;
+        let controllers = [first, second];
+        let state = InputState::from_input(&[], &controllers, &previous);
+        assert_eq!(
+            state.joystick,
+            JoystickState {
+                up: true,
+                fire: true,
+                ..JoystickState::default()
+            },
+            "slot 1 gives joystick 1"
+        );
+        assert_eq!(
+            state.joystick2,
+            JoystickState {
+                down: true,
+                right: true,
+                ..JoystickState::default()
+            },
+            "slot 2 gives joystick 2"
+        );
+        let state = InputState::from_input(&[HostKey::Left], &controllers, &previous);
+        assert_eq!(
+            state.joystick,
+            JoystickState {
+                up: true,
+                left: true,
+                fire: true,
+                ..JoystickState::default()
+            },
+            "the host key merges with the controller on joystick 1"
+        );
+        assert_eq!(
+            state.joystick2,
+            JoystickState {
+                down: true,
+                right: true,
+                ..JoystickState::default()
+            },
+            "the host key changes no switch of joystick 2"
+        );
+        let empty = [ControllerState::default(); 2];
+        let state = InputState::from_input(&[HostKey::Right, HostKey::LeftAlt], &empty, &previous);
+        assert_eq!(
+            state.joystick,
+            JoystickState {
+                right: true,
+                fire: true,
+                ..JoystickState::default()
+            },
+            "host keys still give joystick 1"
+        );
+        assert_eq!(
+            state.joystick2,
+            JoystickState::default(),
+            "no joystick 2 input"
+        );
     }
 }

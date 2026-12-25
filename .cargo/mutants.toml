@@ -97,4 +97,11 @@ exclude_re = [
     # In `run`, the window loop runs until the emulation thread ends. `run` needs an SDL2
     # window, so a test cannot call it.
     '^src/window\.rs:\d+:\d+: delete ! in run$',
+    # `OpenControllers::open` opens an SDL2 game controller. A test has no real controller to
+    # open, so it cannot reach the success of `open`.
+    "^src/window\\.rs:\\d+:\\d+: replace <impl Controllers for OpenControllers<'_>>::open -> Option<u32> with (None|Some\\(0\\)|Some\\(1\\))$",
+    # `OpenControllers::close` drops an SDL2 game controller. A test cannot make an open
+    # controller, so it cannot observe the drop or its ID comparison.
+    "^src/window\\.rs:\\d+:\\d+: replace <impl Controllers for OpenControllers<'_>>::close with \\(\\)$",
+    "^src/window\\.rs:\\d+:\\d+: replace != with == in <impl Controllers for OpenControllers<'_>>::close$",
 ]
