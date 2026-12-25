@@ -409,6 +409,7 @@ The Linux gate commands stay as in `.github/workflows/ci.yml`: the jobs use
 | --- | --- | --- |
 | `host_keys_have_unique_names` | `src/host_key.rs` | REQ-009, REQ-098 (names) |
 | `sdl_scancodes_map_to_host_keys` | `src/host_key.rs` | REQ-009 |
+| `sdl_events_update_host_keys` | `src/window.rs` | REQ-009 |
 | `rgb24_encodes_red_green_blue` | `src/window.rs` | REQ-008 |
 | Existing `every_table_entry_maps`, `every_atari_key_has_a_host_key` | `src/keymap.rs` | REQ-009 |
 | Existing `joystick_keys` | `src/keymap.rs` | REQ-010 |

@@ -4,9 +4,9 @@
 //! [`crate::frontend`] and [`crate::keymap`], where unit tests reach it.
 //!
 //! The frames run on an emulation thread, and the window runs on the main thread (macOS
-//! needs the window on the main thread). A window present waits for the display. On its own
-//! thread, the emulation keeps the frame rate (REQ-007) and gives the audio samples in time
-//! (REQ-011) while the window waits.
+//! needs the window on the main thread). The canvas presents without vsync, so the
+//! emulation thread keeps the frame rate (REQ-007) and gives the audio samples in time
+//! (REQ-011).
 
 use std::io::{self, Write as _};
 use std::panic;
@@ -15,12 +15,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use sdl2::Sdl;
 use sdl2::event::{Event, WindowEvent};
 use sdl2::hint;
 use sdl2::pixels::{Color, PixelFormatEnum};
 use sdl2::render::{CanvasBuilder, Texture, WindowCanvas};
 use sdl2::video::WindowBuilder;
-use sdl2::{EventPump, Sdl};
 
 use crate::audio::{AudioOutput, AudioSink};
 use crate::cli::Options;
@@ -118,9 +118,9 @@ fn open_canvas(
         .map_err(|error| FrontendError::Window(error.to_string()))
 }
 
-/// Applies the SDL2 events that are ready. Returns `true` when the window must close.
-fn process_events(event_pump: &mut EventPump, input: &mut Input) -> bool {
-    for event in event_pump.poll_iter() {
+/// Applies the SDL2 `events`. Returns `true` when the window must close.
+fn process_events(events: impl IntoIterator<Item = Event>, input: &mut Input) -> bool {
+    for event in events {
         if input.handle(&event) {
             return true;
         }
@@ -149,7 +149,6 @@ fn show_frame(
 /// Converts `0x00RRGGBB` pixels to RGB24 bytes in `out` (REQ-008).
 fn rgb24(pixels: &[u32], out: &mut Vec<u8>) {
     out.clear();
-    out.reserve(pixels.len() * 3);
     for &pixel in pixels {
         let [_, r, g, b] = pixel.to_be_bytes();
         out.extend_from_slice(&[r, g, b]);
@@ -211,7 +210,7 @@ pub fn run(
         let mut input = Input::default();
         let mut shown = Ok(());
         while !emulation.is_finished() {
-            if process_events(&mut event_pump, &mut input) {
+            if process_events(event_pump.poll_iter(), &mut input) {
                 break;
             }
             lock(&shared.keys).clone_from(&input.keys);
@@ -302,7 +301,44 @@ fn emulate(
 
 #[cfg(test)]
 mod tests {
-    use super::rgb24;
+    use sdl2::event::{Event, WindowEvent};
+    use sdl2::keyboard::{Mod, Scancode};
+
+    use super::{Input, process_events, rgb24};
+    use crate::host_key::HostKey;
+
+    /// One SDL2 `KeyDown` event for `scancode` with the auto-repeat flag `repeat`.
+    fn key_down(scancode: Option<Scancode>, repeat: bool) -> Event {
+        Event::KeyDown {
+            timestamp: 0,
+            window_id: 0,
+            keycode: None,
+            scancode,
+            keymod: Mod::NOMOD,
+            repeat,
+        }
+    }
+
+    /// One SDL2 `KeyUp` event for `scancode`.
+    fn key_up(scancode: Option<Scancode>) -> Event {
+        Event::KeyUp {
+            timestamp: 0,
+            window_id: 0,
+            keycode: None,
+            scancode,
+            keymod: Mod::NOMOD,
+            repeat: false,
+        }
+    }
+
+    /// One SDL2 `Window` event with `win_event`.
+    fn window(win_event: WindowEvent) -> Event {
+        Event::Window {
+            timestamp: 0,
+            window_id: 0,
+            win_event,
+        }
+    }
 
     /// Verifies REQ-008
     #[test]
@@ -312,5 +348,96 @@ mod tests {
         assert_eq!(out, [255, 0, 0, 0, 255, 0, 0, 0, 255], "RGB24 bytes");
         rgb24(&[0x0012_3456], &mut out);
         assert_eq!(out, [0x12, 0x34, 0x56], "one pixel replaces the old bytes");
+    }
+
+    /// The SDL2 event batch updates the host key set (REQ-009): a key down adds a key, an
+    /// auto-repeat or an unknown scancode adds no key, a key up removes only its key, focus
+    /// loss clears all keys, and Quit, Close and text input are handled.
+    ///
+    /// Verifies REQ-009
+    #[test]
+    fn sdl_events_update_host_keys() {
+        let mut input = Input::default();
+        assert!(
+            process_events([Event::Quit { timestamp: 0 }], &mut input),
+            "Quit closes the window"
+        );
+        assert!(
+            process_events([window(WindowEvent::Close)], &mut input),
+            "Close closes the window"
+        );
+        assert!(
+            !process_events(
+                [Event::TextInput {
+                    timestamp: 0,
+                    window_id: 0,
+                    text: "x".to_owned(),
+                }],
+                &mut input,
+            ),
+            "text input is ignored"
+        );
+        assert!(
+            !process_events([key_down(Some(Scancode::A), false)], &mut input),
+            "a key down does not close the window"
+        );
+        assert_eq!(input.keys, [HostKey::A], "A is down");
+        assert!(
+            !process_events([key_down(Some(Scancode::A), true)], &mut input),
+            "an auto-repeat does not close the window"
+        );
+        assert_eq!(input.keys, [HostKey::A], "an auto-repeat adds no key");
+        assert!(
+            !process_events([key_down(Some(Scancode::A), false)], &mut input),
+            "a second key down does not close the window"
+        );
+        assert_eq!(input.keys, [HostKey::A], "a held key is added only once");
+        assert!(
+            !process_events([key_down(Some(Scancode::PrintScreen), false)], &mut input),
+            "an unknown scancode does not close the window"
+        );
+        assert_eq!(input.keys, [HostKey::A], "an unknown scancode adds no key");
+        assert!(
+            !process_events([key_down(Some(Scancode::LShift), false)], &mut input),
+            "a second key down does not close the window"
+        );
+        assert_eq!(
+            input.keys,
+            [HostKey::A, HostKey::LeftShift],
+            "two keys are down"
+        );
+        assert!(
+            !process_events([key_up(Some(Scancode::A))], &mut input),
+            "a key up does not close the window"
+        );
+        assert_eq!(
+            input.keys,
+            [HostKey::LeftShift],
+            "a key up removes only its key"
+        );
+        assert!(
+            !process_events([key_up(Some(Scancode::PrintScreen))], &mut input),
+            "an unknown key up does not close the window"
+        );
+        assert_eq!(
+            input.keys,
+            [HostKey::LeftShift],
+            "an unknown key up changes no key"
+        );
+        assert!(
+            !process_events([window(WindowEvent::FocusLost)], &mut input),
+            "a focus loss does not close the window"
+        );
+        assert!(input.keys.is_empty(), "a focus loss clears all keys");
+        assert!(
+            process_events(
+                [
+                    key_down(Some(Scancode::B), false),
+                    window(WindowEvent::Close),
+                ],
+                &mut input,
+            ),
+            "Close stops the event batch"
+        );
     }
 }

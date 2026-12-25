@@ -1027,7 +1027,7 @@ file error.
 | REQ-015 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-015.md` |
 | REQ-040 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-040.md` |
 | REQ-041 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-041.md` |
-| REQ-009 | `src/keymap.rs` unit tests `every_table_entry_maps`, `every_atari_key_has_a_host_key`; `src/host_key.rs` unit tests `host_keys_have_unique_names`, `sdl_scancodes_map_to_host_keys` |
+| REQ-009 | `src/keymap.rs` unit tests `every_table_entry_maps`, `every_atari_key_has_a_host_key`; `src/host_key.rs` unit tests `host_keys_have_unique_names`, `sdl_scancodes_map_to_host_keys`; `src/window.rs` unit test `sdl_events_update_host_keys` |
 | REQ-010 | `src/keymap.rs` unit test `joystick_keys` |
 | REQ-017 | `src/keymap.rs` unit test `control_keys` |
 | REQ-017 | `src/frontend.rs` unit test `pause_stops_frames` |

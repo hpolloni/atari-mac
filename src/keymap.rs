@@ -167,7 +167,6 @@ const fn character_codes(key: HostKey) -> Option<(Option<u8>, Option<u8>)> {
         HostKey::Comma => (Some(0x20), Some(0x36)),      // , <
         HostKey::Period => (Some(0x22), Some(0x37)),     // . >
         HostKey::Slash => (Some(0x26), Some(0x66)),      // / ?
-        HostKey::Backquote => (None, None),              // ` ~
         _ => return None,
     })
 }
