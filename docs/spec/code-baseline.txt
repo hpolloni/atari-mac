@@ -28,5 +28,4 @@ lines crates/atari-core/src/cpu/tests.rs 1765
 lines crates/atari-core/src/machine.rs 2425
 lines crates/atari-core/src/pokey.rs 2358
 lines crates/harness/tests/media.rs 2067
-lines src/frontend.rs 2128
 lines tests/cli.rs 2408

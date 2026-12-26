@@ -322,8 +322,8 @@ run a small 6502 program on the full machine and check the frame buffer or memor
 | REQ-408 | `gtia.rs` `hires_pixel_order`, `hires_luminance_over_players`, `hires_priority_sees_pf2`, `hblank_code_sets_hires_state`; `crates/harness/tests/gtia.rs` `mode_f_hires_colors` |
 | REQ-409 | `palette.rs` `ntsc_grays`, `ntsc_reference_colors`, `ntsc_round_trip_yuv`, `ntsc_build_matches_table` |
 | REQ-410 | `palette.rs` `pal_grays`, `pal_reference_colors`, `pal_round_trip_angles`, `pal_hue_1_equals_hue_15` |
-| REQ-411 | `palette.rs` `artifact_alternating_rows_are_colored`, `artifact_luma_is_average`, `artifact_solid_row_unchanged`; `src/frontend.rs` `display_filters_off_by_default` |
-| REQ-412 | `palette.rs` `pal_blend_formula`, `pal_blend_reference_rows`, `pal_blend_row_0_unchanged` (6); `src/frontend.rs` `display_filters_off_by_default` |
+| REQ-411 | `palette.rs` `artifact_alternating_rows_are_colored`, `artifact_luma_is_average`, `artifact_solid_row_unchanged`; `src/frontend/tests.rs` `display_filters_off_by_default` |
+| REQ-412 | `palette.rs` `pal_blend_formula`, `pal_blend_reference_rows`, `pal_blend_row_0_unchanged` (6); `src/frontend/tests.rs` `display_filters_off_by_default` |
 | REQ-413 | `gtia.rs` `player_bits_msb_first`, `missile_bits_and_colors`, `all_object_colors`, `latch_repeats_without_dma` |
 | REQ-414 | `gtia.rs` `gractl_gates_dma`, `gractl_off_keeps_latch`, `missile_dma_needs_gractl_bit_0` (3), `cpu_writes_ignore_gractl`; `crates/harness/tests/gtia.rs` `pm_dma_one_line_resolution` |
 | REQ-415 | `gtia.rs` `vdelay_bit_map`, `vdelay_accepts_odd_lines_only`, `vdelay_ignores_cpu_writes`, `vdelay_keeps_late_cpu_writes` |

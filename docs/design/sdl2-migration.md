@@ -53,7 +53,7 @@ must not become longer. Put new code in `src/window.rs` or a new module.
 | REQ-083 | `shown` counts each successful texture present. | Existing statistics tests unchanged and pass. |
 | REQ-085 | Frontend log records unchanged. Window errors use the same `window: <message>` text. | Existing log tests unchanged and pass. |
 | REQ-096, REQ-097 | Usage errors unchanged. | `tests/cli_errors.rs` unchanged after the dependency import change. |
-| REQ-098, REQ-099 | Draft requirements. File format, names and rules do not change. Design text replaces `minifb::Key` with `HostKey`. | Existing key map tests in `src/keymap.rs` keep their names. |
+| REQ-098, REQ-099 | Implemented requirements. File format, names and rules do not change. Design text uses `HostKey` in place of `minifb::Key`. | Key map tests are in `src/keymap.rs`, `src/keymap/file.rs` and `tests/keymap.rs`. |
 | REQ-040, REQ-041 | No unsafe code in our source. Gates keep their rules. | `make check` on macOS. |
 | REQ-058, REQ-059 | New code must stay below the complexity and line limits. `src/frontend.rs` stays at or below 2128 lines. | `make spec-check`. |
 | REQ-060 | New changed lines need mutants that a test catches. | `make mutants`. |
@@ -452,10 +452,10 @@ The evidence records `docs/verification/REQ-007.md`, `docs/verification/REQ-008.
    `brew install sdl2 pkg-config`. The alternative is `features = ["bundled",
    "static-link"]`, which needs `cmake` and has no runtime system dependency. The behavior
    is the same. The lead may select the bundled alternative.
-3. **Key remap work.** REQ-098 and REQ-099 are draft and are not implemented in this
-   checkout. `HostKey` keeps the key names that the draft documents, so the key map work
-   keeps its format. If the module split `src/keymap/` from the draft lands after this
-   change, import `HostKey` from `crate::host_key`.
+3. **Key remapping (REQ-098, REQ-099).** Implemented and integrated from `origin/main`. The
+   parser in `src/keymap/file.rs` and the input application in `src/keymap.rs` use
+   `HostKey` from `src/host_key.rs`, and the `--keymap` option works with the SDL2 host
+   keys. The key names and the file format do not change.
 4. **User review.** REQ-007, REQ-008 and REQ-011 use demonstration evidence that the user
    confirmed for `minifb`. The migration changes the window implementation, so the owner
    arranges a new demonstration and records only what the user confirms.

@@ -1,19 +1,26 @@
-//! The host key map (REQ-009, REQ-010, REQ-017).
+//! The host key map (REQ-009, REQ-010, REQ-017, REQ-098, REQ-099).
 //!
-//! Design: `docs/design/architecture.md`, "Key mapping". [`map_key`] is a pure function
-//! from one host key to one [`Action`]. [`InputState::from_keys`] maps the set of host keys
-//! that are down to the input of the machine.
+//! Design: `docs/design/architecture.md`, "Default key mapping" and "Key map file".
+//! [`map_key`] is the default pure function from one host key to one [`Action`].
+//! [`KeyMap`] holds the bindings of a key map file and [`InputState::from_keys_with`]
+//! maps the set of host keys that are down to the input of the machine.
 //!
 //! Letters, digits and punctuation type the same character as on a US host keyboard. For
 //! digits and punctuation, the character decides the Atari SHIFT state: host Shift + `,`
 //! types `<`, which is the unshifted Atari `<` key. For letters and for the other keys,
 //! the Atari SHIFT state follows the host Shift keys.
 
+use std::collections::BTreeMap;
+
 use crate::controller::ControllerState;
 use crate::host_key::HostKey;
 use atari_core::JoystickState;
 use atari_core::gtia::ConsoleKeys;
 use atari_core::keyboard::{CONTROL, RETURN, SHIFT};
+
+mod file;
+
+pub use file::{MapError, load, load_option};
 
 /// Atari key codes (REQ-523) that the map uses and that `atari_core::keyboard` does not
 /// export yet.
@@ -58,6 +65,54 @@ pub enum Stick {
     Right,
     /// The trigger (fire button).
     Fire,
+}
+
+/// What a key map binding can target (REQ-098 criterion 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// An Atari key of the keyboard matrix, with its 6-bit key code.
+    Key(u8),
+    /// The Atari SHIFT key.
+    Shift,
+    /// The Atari CONTROL key.
+    Control,
+    /// The Atari BREAK key.
+    Break,
+    /// A switch of joystick 1.
+    Joystick(Stick),
+}
+
+/// The binding of one host key in a key map file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Binding {
+    /// The host key gives this target.
+    Action(Target),
+    /// The target `NONE`: the host key gives no action.
+    None,
+}
+
+/// The bindings of a key map file (REQ-098).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct KeyMap {
+    /// The host keys that the file names, with their bindings.
+    pub(super) overrides: BTreeMap<HostKey, Binding>,
+}
+
+impl KeyMap {
+    /// The binding of `key` if the key map file names it.
+    #[must_use]
+    pub fn binding(&self, key: HostKey) -> Option<Binding> {
+        self.overrides.get(&key).copied()
+    }
+
+    /// Parses the text of a key map file (REQ-098).
+    ///
+    /// # Errors
+    ///
+    /// A [`MapError`] with the line number from 1 and the message of the first bad line.
+    pub fn parse(text: &str) -> Result<Self, MapError> {
+        file::parse(text)
+    }
 }
 
 /// What one host key does.
@@ -224,6 +279,14 @@ pub const fn map_key(key: HostKey, mods: Modifiers) -> Option<Action> {
     })
 }
 
+/// True when a down host key other than the fixed Command + Escape gives the modifier
+/// `target` through `map`.
+fn mapped_modifier(map: &KeyMap, keys: &[HostKey], command: bool, target: Target) -> bool {
+    keys.iter().any(|&key| {
+        !(command && key == HostKey::Escape) && map.binding(key) == Some(Binding::Action(target))
+    })
+}
+
 /// The input of the machine for one frame, made from the host keys that are down.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[expect(
@@ -235,9 +298,11 @@ pub struct InputState {
     pub key: Option<u8>,
     /// All Atari keys (with the SHIFT and CONTROL bits) whose host keys are down.
     pub held: Vec<u8>,
-    /// A host Shift key is down.
+    /// The Atari SHIFT state of the frame: a host Shift key or a bound SHIFT target is
+    /// down.
     pub shift: bool,
-    /// A host Control key is down.
+    /// The Atari CONTROL state of the frame: a host Control key or a bound CONTROL target
+    /// is down.
     pub control: bool,
     /// The BREAK key is down.
     pub break_key: bool,
@@ -261,44 +326,71 @@ impl InputState {
     /// Maps the host keys that are down, with no game controller input.
     #[must_use]
     pub fn from_keys(keys: &[HostKey], previous: &Self) -> Self {
-        Self::from_input(keys, &[ControllerState::default(); 2], previous)
+        Self::from_input_with(
+            &KeyMap::default(),
+            keys,
+            &[ControllerState::default(); 2],
+            previous,
+        )
     }
 
-    /// Maps the host keys and the two game controllers that are down. `previous` is the
-    /// state of the last frame: when two Atari keys are down, a key that went down in this
-    /// frame wins, so that fast typing with overlapping keys gives each key.
+    /// Maps the host keys that are down with `map` (REQ-099) and no game controller input.
+    /// A binding of `map` replaces the default action of its host key. Command + Escape
+    /// still gives Quit before the map, and a host key without a binding keeps its default
+    /// action.
+    #[must_use]
+    pub fn from_keys_with(map: &KeyMap, keys: &[HostKey], previous: &Self) -> Self {
+        Self::from_input_with(map, keys, &[ControllerState::default(); 2], previous)
+    }
+
+    /// Maps the host keys and the two game controllers that are down with the default key
+    /// map.
     #[must_use]
     pub fn from_input(
         keys: &[HostKey],
         controllers: &[ControllerState; 2],
         previous: &Self,
     ) -> Self {
-        let mods = Modifiers {
-            shift: keys
-                .iter()
-                .any(|k| matches!(k, HostKey::LeftShift | HostKey::RightShift)),
-            command: keys
-                .iter()
-                .any(|k| matches!(k, HostKey::LeftSuper | HostKey::RightSuper)),
-        };
+        Self::from_input_with(&KeyMap::default(), keys, controllers, previous)
+    }
+
+    /// Maps the host keys and the two game controllers that are down with `map` (REQ-099).
+    /// `previous` is the state of the last frame: when two Atari keys are down, a key that
+    /// went down in this frame wins, so that fast typing with overlapping keys gives each
+    /// key.
+    #[must_use]
+    pub fn from_input_with(
+        map: &KeyMap,
+        keys: &[HostKey],
+        controllers: &[ControllerState; 2],
+        previous: &Self,
+    ) -> Self {
+        let host_shift = keys
+            .iter()
+            .any(|k| matches!(k, HostKey::LeftShift | HostKey::RightShift));
+        let host_control = keys
+            .iter()
+            .any(|k| matches!(k, HostKey::LeftCtrl | HostKey::RightCtrl));
+        let command = keys
+            .iter()
+            .any(|k| matches!(k, HostKey::LeftSuper | HostKey::RightSuper));
+        let mapped_shift = mapped_modifier(map, keys, command, Target::Shift);
+        let mapped_control = mapped_modifier(map, keys, command, Target::Control);
+        let shift = host_shift || mapped_shift;
+        let control = host_control || mapped_control;
+        let mods = Modifiers { shift, command };
         let mut state = Self {
-            shift: mods.shift,
+            shift,
+            control,
             ..Self::default()
         };
         for &key in keys {
-            match map_key(key, mods) {
-                Some(Action::Key(code)) => state.held.push(code),
-                Some(Action::Control) => state.control = true,
-                Some(Action::Break) => state.break_key = true,
-                Some(Action::Console(ConsoleKey::Start)) => state.console.start = true,
-                Some(Action::Console(ConsoleKey::Select)) => state.console.select = true,
-                Some(Action::Console(ConsoleKey::Option)) => state.console.option = true,
-                Some(Action::Reset) => state.reset = true,
-                Some(Action::Joystick(stick)) => state.set_stick(stick),
-                Some(Action::Pause) => state.pause = true,
-                Some(Action::ColdReset) => state.cold_reset = true,
-                Some(Action::Quit) => state.quit = true,
-                Some(Action::Shift) | None => {}
+            if command && key == HostKey::Escape {
+                state.quit = true;
+            } else if let Some(binding) = map.binding(key) {
+                state.apply_binding(binding);
+            } else if let Some(action) = map_key(key, mods) {
+                state.apply_action(action);
             }
         }
         if state.control {
@@ -317,6 +409,39 @@ impl InputState {
         merge_controller(&mut state.joystick, controllers[0]);
         merge_controller(&mut state.joystick2, controllers[1]);
         state
+    }
+
+    /// Applies one default action to the state.
+    fn apply_action(&mut self, action: Action) {
+        match action {
+            Action::Key(code) => self.held.push(code),
+            Action::Control => self.control = true,
+            Action::Break => self.break_key = true,
+            Action::Console(ConsoleKey::Start) => self.console.start = true,
+            Action::Console(ConsoleKey::Select) => self.console.select = true,
+            Action::Console(ConsoleKey::Option) => self.console.option = true,
+            Action::Reset => self.reset = true,
+            Action::Joystick(stick) => self.set_stick(stick),
+            Action::Pause => self.pause = true,
+            Action::ColdReset => self.cold_reset = true,
+            Action::Quit => self.quit = true,
+            Action::Shift => self.shift = true,
+        }
+    }
+
+    /// Applies one key map binding to the state (REQ-099).
+    fn apply_binding(&mut self, binding: Binding) {
+        match binding {
+            Binding::None => {}
+            Binding::Action(Target::Key(code)) => {
+                let code = if self.shift { code | SHIFT } else { code };
+                self.held.push(code);
+            }
+            Binding::Action(Target::Shift) => self.shift = true,
+            Binding::Action(Target::Control) => self.control = true,
+            Binding::Action(Target::Break) => self.break_key = true,
+            Binding::Action(Target::Joystick(stick)) => self.set_stick(stick),
+        }
     }
 
     /// Sets one switch of joystick 1.
@@ -342,7 +467,7 @@ const fn merge_controller(stick: &mut JoystickState, controller: ControllerState
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, ConsoleKey, HostKey, InputState, Modifiers, Stick, map_key};
+    use super::{Action, ConsoleKey, HostKey, InputState, KeyMap, Modifiers, Stick, map_key};
     use crate::controller::ControllerState;
     use atari_core::JoystickState;
     use atari_core::keyboard::{CONTROL, RETURN, SHIFT};
@@ -917,5 +1042,190 @@ mod tests {
             JoystickState::default(),
             "no joystick 2 input"
         );
+    }
+
+    /// A parsed key map from `text`.
+    fn keymap(text: &str) -> KeyMap {
+        KeyMap::parse(text).expect("valid key map")
+    }
+
+    /// Verifies REQ-098: with no key map file, input uses the default map.
+    #[test]
+    fn keymap_defaults_without_file() {
+        let map = KeyMap::default();
+        assert_eq!(KeyMap::parse("").expect("empty map"), map, "empty file");
+        let none = InputState::default();
+        for keys in [
+            vec![HostKey::A],
+            vec![HostKey::LeftShift, HostKey::Comma],
+            vec![HostKey::F2, HostKey::Up],
+            vec![HostKey::LeftCtrl, HostKey::RightShift, HostKey::A],
+        ] {
+            assert_eq!(
+                InputState::from_keys_with(&map, &keys, &none),
+                InputState::from_keys(&keys, &none),
+                "{keys:?}"
+            );
+        }
+    }
+
+    /// Verifies REQ-098: a binding replaces the default action of its host key.
+    #[test]
+    fn keymap_override_replaces_default() {
+        let map = keymap("F2 = A\nF5 = JOYSTICK FIRE\n");
+        let none = InputState::default();
+        let state = InputState::from_keys_with(&map, &[HostKey::F2], &none);
+        assert_eq!(state.key, Some(0x3F), "F2 gives A");
+        assert_eq!(state.held, vec![0x3F], "held A");
+        assert!(!state.console.start, "F2 no longer gives START");
+        let state = InputState::from_keys_with(&map, &[HostKey::F5], &none);
+        assert!(state.joystick.fire, "F5 gives fire");
+        assert!(!state.reset, "F5 no longer gives RESET");
+    }
+
+    /// Verifies REQ-098: the target NONE removes the action of a host key.
+    #[test]
+    fn keymap_none_removes_action() {
+        let map = keymap("A = NONE\nF2 = NONE\nLeftAlt = NONE\n");
+        let none = InputState::default();
+        let state =
+            InputState::from_keys_with(&map, &[HostKey::A, HostKey::F2, HostKey::LeftAlt], &none);
+        assert_eq!(state.key, None, "A gives no key");
+        assert!(state.held.is_empty(), "no held key");
+        assert!(!state.console.start, "F2 gives no START");
+        assert!(!state.joystick.fire, "Left Alt gives no fire");
+        let state = InputState::from_keys_with(&map, &[HostKey::B], &none);
+        assert_eq!(state.key, Some(0x15), "unlisted B still gives B");
+    }
+
+    /// Verifies REQ-099: Shift and Control apply to a bound Atari key.
+    #[test]
+    fn keymap_shift_control_apply_to_key_target() {
+        let map = keymap("F2 = A\nF3 = ,\n");
+        let none = InputState::default();
+        let cases = [
+            (vec![HostKey::F2], 0x3F),
+            (vec![HostKey::LeftShift, HostKey::F2], 0x3F | SHIFT),
+            (vec![HostKey::LeftCtrl, HostKey::F2], 0x3F | CONTROL),
+            (
+                vec![HostKey::RightShift, HostKey::RightCtrl, HostKey::F2],
+                0x3F | SHIFT | CONTROL,
+            ),
+            (vec![HostKey::LeftShift, HostKey::F3], 0x20 | SHIFT),
+        ];
+        for (keys, code) in cases {
+            let state = InputState::from_keys_with(&map, &keys, &none);
+            assert_eq!(state.key, Some(code), "{keys:?}");
+        }
+    }
+
+    /// Verifies REQ-099: a binding to SHIFT or CONTROL changes the other Atari keys.
+    #[test]
+    fn keymap_modifier_targets_affect_other_keys() {
+        let map = keymap("F8 = SHIFT\nF9 = CONTROL\nF2 = A\n");
+        let none = InputState::default();
+        let state = InputState::from_keys_with(&map, &[HostKey::F8, HostKey::A], &none);
+        assert_eq!(
+            state.key,
+            Some(0x3F | SHIFT),
+            "bound SHIFT shifts default A"
+        );
+        assert!(state.shift, "shift from F8");
+        let state = InputState::from_keys_with(&map, &[HostKey::F8, HostKey::Comma], &none);
+        assert_eq!(
+            state.key,
+            Some(0x36),
+            "bound SHIFT shifts default comma to <"
+        );
+        let state = InputState::from_keys_with(&map, &[HostKey::F9, HostKey::F2], &none);
+        assert_eq!(state.key, Some(0x3F | CONTROL), "bound CONTROL");
+        let state =
+            InputState::from_keys_with(&map, &[HostKey::F8, HostKey::F9, HostKey::F2], &none);
+        assert_eq!(state.key, Some(0x3F | SHIFT | CONTROL), "both modifiers");
+    }
+
+    /// Verifies REQ-099: joystick targets ignore Shift and Control, and combine.
+    #[test]
+    fn keymap_joystick_ignores_modifiers() {
+        let map = keymap("F2 = JOYSTICK UP\nF3 = JOYSTICK FIRE\n");
+        let none = InputState::default();
+        let state = InputState::from_keys_with(
+            &map,
+            &[
+                HostKey::LeftShift,
+                HostKey::LeftCtrl,
+                HostKey::F2,
+                HostKey::F3,
+            ],
+            &none,
+        );
+        assert_eq!(
+            state.joystick,
+            JoystickState {
+                up: true,
+                fire: true,
+                ..JoystickState::default()
+            },
+            "Up and fire"
+        );
+        assert_eq!(state.key, None, "no Atari key");
+        assert!(state.shift && state.control, "the modifiers are still down");
+        let fire_only = InputState::from_keys_with(&map, &[HostKey::F2], &none);
+        assert!(fire_only.joystick.up && !fire_only.joystick.fire, "F2 only");
+    }
+
+    /// Verifies REQ-099: a binding replaces START, RESET, Pause and Cold reset, while fixed
+    /// controls and Command + Escape stay.
+    #[test]
+    fn keymap_override_removes_fixed_default() {
+        let map = keymap(
+            "F2 = JOYSTICK FIRE\nF5 = A\nF9 = JOYSTICK LEFT\nF10 = NONE\nEscape = JOYSTICK RIGHT\n",
+        );
+        let none = InputState::default();
+        let state = InputState::from_keys_with(&map, &[HostKey::F2], &none);
+        assert!(!state.console.start && state.joystick.fire, "F2");
+        let state = InputState::from_keys_with(&map, &[HostKey::F5], &none);
+        assert_eq!(state.key, Some(0x3F), "F5");
+        assert!(!state.reset, "F5 no longer resets");
+        let state = InputState::from_keys_with(&map, &[HostKey::F9], &none);
+        assert!(!state.pause && state.joystick.left, "F9");
+        let state = InputState::from_keys_with(&map, &[HostKey::F10], &none);
+        assert!(!state.cold_reset && state.key.is_none(), "F10");
+        let state = InputState::from_keys_with(&map, &[HostKey::F3], &none);
+        assert!(state.console.select, "unmapped F3 still gives SELECT");
+        let state = InputState::from_keys_with(&map, &[HostKey::LeftSuper, HostKey::Escape], &none);
+        assert!(state.quit, "Command + Escape gives Quit");
+        assert!(
+            !state.joystick.right && state.key.is_none(),
+            "Command + Escape ignores the binding of Escape"
+        );
+        let shift_map = keymap("Escape = SHIFT\n");
+        let state =
+            InputState::from_keys_with(&shift_map, &[HostKey::LeftSuper, HostKey::Escape], &none);
+        assert!(
+            state.quit && !state.shift,
+            "the SHIFT binding of Escape is ignored"
+        );
+    }
+
+    /// Verifies REQ-099: host keys without a binding keep the default behavior.
+    #[test]
+    fn keymap_unmapped_keys_keep_behavior() {
+        let map = keymap("F2 = A\n");
+        let none = InputState::default();
+        for keys in [
+            vec![HostKey::A],
+            vec![HostKey::LeftShift, HostKey::Comma],
+            vec![HostKey::LeftCtrl, HostKey::RightShift, HostKey::B],
+            vec![HostKey::LeftAlt, HostKey::Left],
+            vec![HostKey::F3, HostKey::F5, HostKey::F7],
+            vec![HostKey::F9, HostKey::F10],
+        ] {
+            assert_eq!(
+                InputState::from_keys_with(&map, &keys, &none),
+                InputState::from_keys(&keys, &none),
+                "{keys:?}"
+            );
+        }
     }
 }

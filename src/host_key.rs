@@ -8,7 +8,7 @@
 use sdl2::keyboard::Scancode;
 
 /// A host keyboard key (REQ-009, REQ-098).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HostKey {
     /// The digit key `0`.
     Key0,

@@ -1,0 +1,26 @@
+# Example key map for atari-mac (REQ-098).
+#
+# Use it with:
+#   cargo run --release -- --keymap examples/keymap.txt
+#
+# Each line is <host-key> = <target>. A # starts a comment. Host keys and targets
+# are not case-sensitive. Keys that are not listed keep their default action.
+#
+# This example gives joystick 1 a WASD layout in addition to the arrow keys.
+# Remove or comment these lines when you want to type W, A, S and D.
+W = JOYSTICK UP
+S = JOYSTICK DOWN
+A = JOYSTICK LEFT
+D = JOYSTICK RIGHT
+Space = JOYSTICK FIRE
+
+# F8 and F11 have no default action. Bind them as extra Atari modifiers.
+F8 = SHIFT
+F11 = CONTROL
+
+# NONE removes the default action of a host key. Command + Escape still quits.
+# Escape = NONE
+#
+# A key that has a default action gives its binding instead. This removes START
+# from F2:
+# F2 = JOYSTICK FIRE
