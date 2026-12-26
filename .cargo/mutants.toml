@@ -79,4 +79,29 @@ exclude_re = [
     # The fold of `state` starts at (0, 0). A count down gives -1, -2, ..., never 0 again, and
     # the match only tests for zero, so `-` in place of `+` gives the same state.
     '^crates/harness/src/spec/report\.rs:\d+:\d+: replace \+ with - in state$',
+    # `open_canvas` creates the SDL2 window and its canvas. A test cannot open a window
+    # (`tests/cli.rs`), so a test cannot reach the error or success of `open_canvas`.
+    '^src/window\.rs:\d+:\d+: replace open_canvas -> Result<WindowCanvas, FrontendError> with Ok\(Default::default\(\)\)$',
+    # `show_frame` updates an SDL2 texture and presents the canvas. A test cannot create a
+    # window or a canvas.
+    '^src/window\.rs:\d+:\d+: replace show_frame -> Result<\(\), FrontendError> with Ok\(\(\)\)$',
+    # `run` opens the SDL2 window and starts the emulation thread. A test cannot open the
+    # window.
+    '^src/window\.rs:\d+:\d+: replace run -> Result<Duration, FrontendError> with Ok\(Default::default\(\)\)$',
+    # In `run`, `stride` is the row length `width * 3` of the SDL2 texture update. `run` needs
+    # an SDL2 window, so a test cannot call it.
+    '^src/window\.rs:\d+:\d+: replace \* with \+ in run$',
+    # In `run`, `stride` is the row length `width * 3` of the SDL2 texture update. `run` needs
+    # an SDL2 window, so a test cannot call it.
+    '^src/window\.rs:\d+:\d+: replace \* with / in run$',
+    # In `run`, the window loop runs until the emulation thread ends. `run` needs an SDL2
+    # window, so a test cannot call it.
+    '^src/window\.rs:\d+:\d+: delete ! in run$',
+    # `OpenControllers::open` opens an SDL2 game controller. A test has no real controller to
+    # open, so it cannot reach the success of `open`.
+    "^src/window\\.rs:\\d+:\\d+: replace <impl Controllers for OpenControllers<'_>>::open -> Option<u32> with (None|Some\\(0\\)|Some\\(1\\))$",
+    # `OpenControllers::close` drops an SDL2 game controller. A test cannot make an open
+    # controller, so it cannot observe the drop or its ID comparison.
+    "^src/window\\.rs:\\d+:\\d+: replace <impl Controllers for OpenControllers<'_>>::close with \\(\\)$",
+    "^src/window\\.rs:\\d+:\\d+: replace != with == in <impl Controllers for OpenControllers<'_>>::close$",
 ]

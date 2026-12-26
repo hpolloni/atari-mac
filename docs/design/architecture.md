@@ -127,9 +127,14 @@ a chip gets a new field, its `impl_state!` list gets the field, and the version 
 ## Frontend
 
 The frontend runs on macOS only. Linux and Windows frontends are non-goals (see
-`docs/spec/README.md`). The frontend uses `minifb` for the window and the keyboard, and
-`cpal` for audio. Both have permissive licenses. If `cargo-deny` rejects a transitive
-dependency, the decision is reviewed here.
+`docs/spec/README.md`). The frontend uses SDL2 (`sdl2` 0.39.0 with the feature
+`use-pkgconfig`) for the window, the keyboard and the game controller input, and `cpal` for
+audio. Both have permissive licenses. If `cargo-deny` rejects a transitive dependency, the
+decision is reviewed here.
+
+If the frontend adds SDL2, SDL2 replaces `minifb` for the window, the keyboard and the game
+controller input. The frontend does not keep `minifb` and SDL2 as two window or input
+implementations (user decision, 2026-12-24).
 
 ### CI targets
 
@@ -140,7 +145,9 @@ dependency, the decision is reviewed here.
 | `atari-mac` (frontend) | Build, test, clippy | Not built: the Linux jobs use `--workspace --exclude atari-mac` after the frontend gets its macOS dependencies |
 
 The Linux runners are cheaper. On a private repository, GitHub bills a macOS minute at 10
-times a Linux minute.
+times a Linux minute. The macOS jobs `frontend` and `test` install SDL2 and `pkg-config`
+with Homebrew (`brew install sdl2 pkg-config`). The Linux jobs do not build `atari-mac` and
+need no SDL2.
 
 The frontend loop:
 
@@ -154,13 +161,15 @@ The frontend loop:
 ### Emulation thread and frame pacing (REQ-007)
 
 `window::run` runs the frame loop on an emulation thread and the window on the main thread
-(macOS needs the window on the main thread). The window thread reads the host keys, gives
-them to the emulation thread, and shows the last frame that the emulation thread gives. A
-`minifb` window update waits for the display, and macOS can stop it for up to 1 s (measured
-2026-11-20: one stop of 1.0 s in 3 of 4 runs of 300 or 600 frames). Before
-this change, the loop ran in one thread, and `--frames 600` took 11.0 s instead of 10.0 s.
-On its own thread, the emulation keeps the frame rate and gives the audio samples in time
-while the window waits.
+(macOS needs the window on the main thread). The window thread reads the SDL2 events, gives
+the host keys to the emulation thread, and shows the last frame that the emulation thread
+gives. The window copies the rendered pixels to an SDL2 texture of the window size with
+format `RGB24`, calls `present` without vsync, and adds 1 to `shown` after each successful
+texture update and present. The thread split stays. A `minifb` window update waited for
+the display, and macOS could stop it for up to 1 s (measured 2026-11-20: one stop of 1.0 s
+in 3 of 4 runs of 300 or 600 frames). Before this change, the loop ran in one thread, and
+`--frames 600` took 11.0 s instead of 10.0 s. On its own thread, the emulation keeps the
+frame rate and gives the audio samples in time while the window waits.
 
 `Pacer` waits until the start time of the next frame. When a frame ends late by at most
 `MAX_LATE` (100 ms), the next frame runs at once, and the emulation thread does not give it
@@ -229,7 +238,50 @@ channel of the stream gets the same mono sample.
 | Left Alt (Option) | Joystick 1 trigger |
 | Command + Escape | Quit |
 
-A key map file replaces selected host keys of this table (REQ-098, REQ-099).
+Host keys are `HostKey` values from `src/host_key.rs`; `HostKey::from_scancode` maps SDL2
+scancodes. The table does not change. A key map file replaces selected host keys of this
+table (REQ-098, REQ-099).
+
+### Game controller (REQ-010)
+
+The user decision for OI-059 (2026-12-24) maps two game controllers to joystick 1 and
+joystick 2, with hotplug. `src/controller.rs` has a pure `ControllerState` with the five
+switches `up`, `down`, `left`, `right` and `fire`. One `ControllerState` holds the input
+of one joystick.
+
+The SDL2 standard controller mapping gives the switches:
+
+- The left stick gives a direction when the magnitude of its axis is at least 16384 (half
+  the axis range). X gives left or right, and Y gives up or down.
+- The D-pad buttons give the four directions.
+- The stick and the D-pad merge: a direction is set when either source sets it.
+- The bottom face button (A) gives `fire`.
+- A controller changes no Atari key, console key or machine control.
+
+`src/window.rs` calls `sdl.game_controller()` and keeps two controller slots in `Input`:
+slot 1 drives joystick 1 and slot 2 drives joystick 2. It handles these SDL2 events:
+
+1. `ControllerDeviceAdded`: open the controller and put it in the lowest free slot. Ignore
+   an add when both slots are full. Ignore a controller that does not open.
+2. `ControllerDeviceRemoved`: remove the controller from its slot and clear the switches
+   of that slot. The other slot does not change.
+3. `ControllerDeviceRemapped`: keep the controller in its slot. SDL2 applies the new
+   mapping.
+4. `ControllerButtonDown`, `ControllerButtonUp`, `ControllerAxisMotion`: change only the
+   switches of the slot with the controller of the event.
+
+`Shared` keeps the controller state in `controllers: Mutex<[ControllerState; 2]>`. The
+window updates it after the event batch, as it does for the keys. The open controllers
+stay in the window thread; the emulation thread reads no SDL2 object.
+`InputState` has `joystick: JoystickState` for joystick 1 and `joystick2: JoystickState`
+for joystick 2. `InputState::from_input(keys, controllers: &[ControllerState; 2],
+previous)` merges host keys and controllers into the two joysticks. A host key and a
+controller switch merge: a switch is set when either source sets it. `from_keys` stays as
+a wrapper with empty controllers, so REQ-009, REQ-010 and REQ-017 tests keep their
+behavior. `Frontend::step_with_input(keys, controllers)` calls
+`Machine::set_joystick(0, input.joystick)` and `Machine::set_joystick(1,
+input.joystick2)`. `Frontend::step(keys)` calls it with empty controllers.
+`src/frontend.rs` stays at or below 2128 lines (REQ-059).
 
 ### Key map file (REQ-098, REQ-099)
 
@@ -259,11 +311,12 @@ File format:
 - A binding is `<host-key> = <target>`. The parser splits at the first `=`, removes spaces
   around the two names, and ignores a `#` after the target and the text after it. A line
   without `=` is a syntax error. An empty host key or target is a syntax error.
-- Names are compared as ASCII without case. A host key name is the name of a non-modifier
-  `minifb::Key`: `Key0` to `Key9` are written `0` to `9`, and each other key uses its variant
-  name (`A`, `F2`, `Enter`, `Comma`, `LeftBracket`, `NumPad0`, ...). `Unknown`, `Count`,
-  `LeftShift`, `RightShift`, `LeftCtrl`, `RightCtrl`, `LeftSuper` and `RightSuper` have no
-  host key name. These six modifier names give a host modifier error, not an unknown name.
+- Names are compared as ASCII without case. A host key name is the name of a `HostKey` from
+  `src/host_key.rs` (`HostKey::name`): `Key0` to `Key9` are written `0` to `9`, and each
+  other key uses its variant name (`A`, `F2`, `Enter`, `Comma`, `LeftBracket`, `NumPad0`,
+  ...). The names `LeftShift`, `RightShift`, `LeftCtrl`, `RightCtrl`, `LeftSuper` and
+  `RightSuper` have no host key name. These six modifier names give a host modifier error,
+  not an unknown name.
 - A target name is one of the 54 names in `keyboard::KEYS` (REQ-523), `SHIFT`, `CONTROL`,
   `BREAK`, `JOYSTICK UP`, `JOYSTICK DOWN`, `JOYSTICK LEFT`, `JOYSTICK RIGHT`,
   `JOYSTICK FIRE` or `NONE`. `START`, `SELECT`, `OPTION`, `RESET`, `PAUSE`, `COLD RESET` and
@@ -275,7 +328,7 @@ File format:
   `<name> is not remappable`, or `duplicate host key <name>`. `<name>` is the token as
   written in the file.
 
-`KeyMap` holds a map from `minifb::Key` to `Binding`. `Binding` is `Action(Target)` for a
+`KeyMap` holds a map from `HostKey` to `Binding`. `Binding` is `Action(Target)` for a
 target in the allowed set or `None` for the target `NONE`. `Target` is one of the Atari
 key, modifier, BREAK and joystick targets, so a fixed action has no target value. The
 default map is not copied into this map. `KeyMap::parse(text)` returns a `KeyMap` or a
@@ -944,8 +997,8 @@ the host, the frontend writes one line and not a series of lines.
 
 The window loop (`src/window.rs`, `emulate`), with `--stats`:
 
-1. `Shared` gets `shown: AtomicU64`. The window thread adds 1 after each
-   `update_with_buffer` of a new frame that succeeds.
+1. `Shared` gets `shown: AtomicU64`. The window thread adds 1 after each successful
+   texture update and present of a new frame (REQ-008).
 2. `FrameAudio` gets `fn underruns(&self) -> u64`. `AudioSink::underrun_count` (the lint `same_name_method` rejects the name `underruns`) gives the count of
    its ring, or 0 without a stream. The fake devices of the tests give their own count.
 3. `emulate` makes the `Stats` at `start` (before the first step).
@@ -1012,16 +1065,16 @@ file error.
 | REQ-019 | `tests/cli.rs` `filters_off_without_flags` (1), `artifacting_flag_filters_screenshot` (2), `pal_blending_flag_filters_screenshot` (3), `help_lists_filter_flags` (4), `filter_flag_needs_matching_standard` (5); `src/cli.rs` unit test `filter_flags_and_standards` (5); `src/frontend/tests.rs` unit test `filters_apply_to_their_standard` (2, 3) |
 | REQ-007 | Demonstration: the commands in the acceptance criteria; evidence `docs/verification/REQ-007.md`. The pacing logic: `src/frontend/tests.rs` unit tests `paced_frames_keep_the_frame_rate` (1, fake clock), `pacer_keeps_the_frame_rate` |
 | REQ-011 | Demonstration: the commands in the acceptance criteria; evidence `docs/verification/REQ-011.md`. The ring and the wait correction: `src/audio.rs` unit tests `ring_plays_samples_in_order`, `ring_without_samples_is_silent`, `ring_counts_underruns`, `ring_drops_oldest_when_full`, `correction_follows_the_level`; `src/frontend/tests.rs` unit tests `audio_ring_has_no_underruns` (1, fake clock and device), `step_hands_over_the_frame_audio` |
-| REQ-008 | Demonstration: the commands in the acceptance criteria; evidence `docs/verification/REQ-008.md` |
+| REQ-008 | Demonstration: the commands in the acceptance criteria; evidence `docs/verification/REQ-008.md`; `src/window.rs` unit test `rgb24_encodes_red_green_blue` |
 | REQ-001 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-001.md` |
 | REQ-015 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-015.md` |
 | REQ-040 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-040.md` |
 | REQ-041 | Inspection: a review of the repository against the acceptance criteria; evidence `docs/verification/REQ-041.md` |
-| REQ-009 | `src/keymap.rs` unit tests `every_table_entry_maps`, `every_atari_key_has_a_host_key` |
-| REQ-010 | `src/keymap.rs` unit test `joystick_keys` |
+| REQ-009 | `src/keymap.rs` unit tests `every_table_entry_maps`, `every_atari_key_has_a_host_key`; `src/host_key.rs` unit tests `host_keys_have_unique_names`, `sdl_scancodes_map_to_host_keys`; `src/window.rs` unit test `sdl_events_update_host_keys` |
+| REQ-010 | `src/keymap.rs` unit tests `joystick_keys` (1, 2), `controller_and_keys_map_two_joysticks` (4); `src/controller.rs` unit test `controller_stick_and_buttons_map_switches` (3); `src/window.rs` unit test `sdl_events_hotplug_controllers` (5) |
 | REQ-017 | `src/keymap.rs` unit test `control_keys` |
 | REQ-017 | `src/frontend/tests.rs` unit test `pause_stops_frames` |
-| REQ-098 | `src/keymap.rs` unit tests `keymap_defaults_without_file` (1), `keymap_override_replaces_default` (4), `keymap_none_removes_action` (4); `src/keymap/file.rs` unit tests `keymap_parses_bindings_and_comments` (2, 3), `keymap_rejects_duplicate_host_key` (4, 6), `keymap_rejects_fixed_names` (5), `keymap_rejects_unknown_and_bad_lines` (3, 6), `keymap_names_cover_keys_and_targets` (3); `tests/keymap.rs` `keymap_option_loads_file` (1, 7), `keymap_bad_file_stops_startup` (6), `keymap_help_lists_option` (7), `keymap_repeated_option_uses_last` (8) |
+| REQ-098 | `src/keymap.rs` unit tests `keymap_defaults_without_file` (1), `keymap_override_replaces_default` (4), `keymap_none_removes_action` (4); `src/keymap/file.rs` unit tests `keymap_parses_bindings_and_comments` (2, 3), `keymap_rejects_duplicate_host_key` (4, 6), `keymap_rejects_fixed_names` (5), `keymap_rejects_unknown_and_bad_lines` (3, 6), `keymap_names_cover_keys_and_targets` (3); `src/host_key.rs` unit test `host_keys_have_unique_names` (3); `tests/keymap.rs` `keymap_option_loads_file` (1, 7), `keymap_bad_file_stops_startup` (6), `keymap_help_lists_option` (7), `keymap_repeated_option_uses_last` (8) |
 | REQ-099 | `src/keymap.rs` unit tests `keymap_shift_control_apply_to_key_target` (1), `keymap_modifier_targets_affect_other_keys` (2), `keymap_joystick_ignores_modifiers` (3), `keymap_override_removes_fixed_default` (4), `keymap_unmapped_keys_keep_behavior` (5); `tests/keymap.rs` `keymap_does_not_change_unpressed_run` (6) |
 | REQ-014 | `crates/harness/tests/boot.rs` `emulation_is_deterministic`; clippy `disallowed-methods`; `pokey.rs` `portable_audio_samples` (3, fixed checksums and sample counts at both rates and mixer settings); `audio.rs` `one_minus_exp_neg_accuracy_and_saturation` |
 | REQ-016 | `crates/harness/tests/robustness.rs` `random_files_do_not_panic`, `random_programs_do_not_panic` |
@@ -1030,7 +1083,9 @@ file error.
 
 ## Open issues
 
-1. The window crate is not decided finally. `minifb` has no game controller support.
+1. Game controller input (OI-059). Decided by the user on 2026-12-24: two controllers map
+   to joystick 1 and joystick 2, with hotplug (REQ-010, "Game controller"). Slice 3 of
+   `docs/design/sdl2-migration.md` implements the mapping.
 2. When the Linux frontend becomes a goal again, it needs the X11, Wayland and ALSA
    development packages in CI, a quit key for Linux, a second fire key, and a requirement
    for a host without an audio device.

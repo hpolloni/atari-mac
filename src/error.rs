@@ -78,7 +78,7 @@ pub enum FrontendError {
         message: String,
     },
     /// The window cannot be opened or updated.
-    Window(minifb::Error),
+    Window(String),
     /// Standard output cannot be written.
     Output(io::Error),
 }
@@ -165,14 +165,14 @@ impl Error for FrontendError {
             | Self::Unsupported(_)
             | Self::BasCharacter { .. }
             | Self::BasicNotStarted { .. }
-            | Self::KeyMap { .. } => None,
+            | Self::KeyMap { .. }
+            | Self::Window(_) => None,
             Self::Read { source, .. } | Self::Trace { source, .. } | Self::Output(source) => {
                 Some(source)
             }
             Self::Rom { error, .. } => Some(error),
             Self::Media { error, .. } => Some(error),
             Self::Screenshot { source, .. } => Some(source),
-            Self::Window(error) => Some(error),
         }
     }
 }
@@ -286,11 +286,7 @@ mod tests {
                 "k.map: the file is not UTF-8",
                 2,
             ),
-            (
-                FrontendError::Window(minifb::Error::WindowCreate("no".to_owned())),
-                "window: ",
-                1,
-            ),
+            (FrontendError::Window("no".to_owned()), "window: no", 1),
             (
                 FrontendError::Output(io::Error::other("closed")),
                 "standard output: closed",
@@ -310,6 +306,7 @@ mod tests {
                     | FrontendError::BasCharacter { .. }
                     | FrontendError::BasicNotStarted { .. }
                     | FrontendError::KeyMap { .. }
+                    | FrontendError::Window(_)
             );
             assert_eq!(error.source().is_some(), has_source, "source of {error}");
         }

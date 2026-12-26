@@ -148,7 +148,7 @@ active, `start` does this:
    `cannot start atari-mac: <error>`.
 
 The launcher does not wait in the window thread. The emulator is a different process: its
-`minifb` window and its `cpal` stream share neither the main thread nor the event loop with
+SDL2 window and its `cpal` stream share neither the main thread nor the event loop with
 the launcher. While the emulator runs, the launcher does not change the run.
 
 The emulator checks the files at start and writes its error to the inherited standard error
@@ -306,7 +306,7 @@ calls `adjust`, `disable_reason`, `conflicts` and `start`; it keeps no rule of i
 dialog is `rfd::FileDialog::new().add_filter(..).pick_file()`; the panel is modal, as in
 other macOS applications. The new crates `eframe`, `egui` and `rfd` need the review of
 `cargo-deny`, and `src/lib.rs` gets a `#[expect(clippy::multiple_crate_versions, reason =
-"...")]` if the lock file gets two versions of a crate. The `minifb` window of `atari-mac`
+"...")]` if the lock file gets two versions of a crate. The SDL2 window of `atari-mac`
 is not in this process.
 
 ## Test plan

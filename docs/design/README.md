@@ -16,6 +16,7 @@ it covers.
 | [media.md](media.md) | Cartridges, executables, SIO, disk drives | 600 to 699 |
 | [launcher.md](launcher.md) | Launcher window | REQ-700 to REQ-704 |
 | [debugger.md](debugger.md) | Disassembler, CPU trace, monitor | REQ-086 to REQ-090 |
+| [sdl2-migration.md](sdl2-migration.md) | Plan for the `minifb` to SDL2 migration | REQ-007 to REQ-019, REQ-083, REQ-085, REQ-096 to REQ-099 |
 | [spec-gates.md](spec-gates.md) | Specification gates and traceability | REQ-027, REQ-043 to REQ-055 |
 
 ## Template

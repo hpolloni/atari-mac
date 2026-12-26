@@ -12,10 +12,10 @@ use atari_mac::atari_core::media::{DiskImage, Tape};
 use atari_mac::atari_core::{Machine, MachineConfig, VideoStandard};
 use atari_mac::bas::Typist;
 use atari_mac::frontend::{Flow, Frontend, TurboCause};
+use atari_mac::host_key::HostKey;
 use atari_mac::logging::format_line;
 use log::kv::Key as KvKey;
 use log::{LevelFilter, Log, Metadata, Record};
-use minifb::Key;
 // The binary uses these dependencies; this test does not.
 use cpal as _;
 use png as _;
@@ -96,7 +96,7 @@ fn counts(frontend: &Frontend) -> (u64, u64) {
 
 /// One step of `frontend` with `keys`. Each record of the step has the counts of the
 /// machine before the step and the format of REQ-085 criterion 2. Returns the messages.
-fn step(frontend: &mut Frontend, keys: &[Key]) -> Vec<String> {
+fn step(frontend: &mut Frontend, keys: &[HostKey]) -> Vec<String> {
     let (frame, cycle) = counts(frontend);
     assert_eq!(
         frontend.step(keys).expect("step"),
@@ -256,21 +256,21 @@ fn frontend_records() {
     );
 
     // Pause and cold reset.
-    assert_eq!(step(&mut frontend, &[Key::F9]), ["paused"], "F9 pauses");
-    assert!(step(&mut frontend, &[Key::F9]).is_empty(), "F9 held");
+    assert_eq!(step(&mut frontend, &[HostKey::F9]), ["paused"], "F9 pauses");
+    assert!(step(&mut frontend, &[HostKey::F9]).is_empty(), "F9 held");
     assert!(step(&mut frontend, &[]).is_empty(), "paused, F9 up");
     assert_eq!(
-        step(&mut frontend, &[Key::F9]),
+        step(&mut frontend, &[HostKey::F9]),
         ["continued"],
         "F9 continues"
     );
     assert!(step(&mut frontend, &[]).is_empty(), "F9 up");
     assert_eq!(
-        step(&mut frontend, &[Key::F10]),
+        step(&mut frontend, &[HostKey::F10]),
         ["cold reset (F10)"],
         "F10"
     );
-    assert!(step(&mut frontend, &[Key::F10]).is_empty(), "F10 held");
+    assert!(step(&mut frontend, &[HostKey::F10]).is_empty(), "F10 held");
     assert!(step(&mut frontend, &[]).is_empty(), "F10 up");
 }
 

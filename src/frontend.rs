@@ -2,19 +2,20 @@
 //! conversion, frame pacing and the PNG screenshot.
 //!
 //! Design: `docs/design/architecture.md`, "Frontend". The window loop in
-//! [`crate::window`] only moves data between `minifb` and the functions here.
+//! [`crate::window`] only moves data between SDL2 and the functions here.
 
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::controller::ControllerState;
+use crate::host_key::HostKey;
 use atari_core::debug::RunEnd;
 use atari_core::gtia::{ConsoleKeys, FRAME_HEIGHT, FRAME_WIDTH};
 use atari_core::keyboard::RETURN;
 use atari_core::media::{Cartridge, DiskImage, MediaError, Tape, Xex};
 use atari_core::{ConfigError, Machine, MachineConfig, VideoStandard, palette};
-use minifb::Key;
 
 use crate::audio::AudioSink;
 use crate::bas::{NotReady, READY_TIMEOUT_FRAMES, Typist};
@@ -24,9 +25,8 @@ use crate::keymap::{InputState, KeyMap};
 use crate::logging::FRONTEND_TARGET;
 use crate::trace::{TraceOutput, TraceWriter};
 
-/// Sends one record of the category `frontend` (REQ-085 criterion 3) with the frame count
-/// and the cycle count of `machine` at the call: the counts at the start of the frame that
-/// comes next.
+/// Sends one record of the category `frontend` (REQ-085 criterion 3) with the frame count and the
+/// cycle count of `machine` at the call: the counts at the start of the frame that comes next.
 fn record(machine: &Machine, message: &str) {
     log::info!(
         target: FRONTEND_TARGET,
@@ -81,9 +81,7 @@ fn read(path: &Path) -> Result<Vec<u8>, FrontendError> {
 
 /// A cartridge from the bytes of a `--cart` file: a CAR file if it starts with `CART`
 /// (REQ-605, REQ-606), else a raw image (REQ-604).
-///
 /// # Errors
-///
 /// The [`MediaError`] of the CAR or raw image.
 pub fn cartridge_from_file(bytes: Vec<u8>) -> Result<Cartridge, MediaError> {
     if bytes.starts_with(b"CART") {
@@ -94,9 +92,7 @@ pub fn cartridge_from_file(bytes: Vec<u8>) -> Result<Cartridge, MediaError> {
 }
 
 /// Reads and parses the executable file of `--xex` (REQ-012, REQ-610, REQ-611).
-///
 /// # Errors
-///
 /// [`FrontendError::Read`] when the file cannot be read, and [`FrontendError::Media`] when
 /// it is not a valid XEX file.
 pub fn load_xex(path: &Path) -> Result<Xex, FrontendError> {
@@ -128,19 +124,16 @@ pub fn xex_warnings(xex: &Xex) -> Vec<String> {
     warnings
 }
 
-/// Creates the machine from the ROM and media files of `options` (REQ-004, REQ-012), with
-/// the audio sample rate `sample_rate` (the rate of the audio stream, REQ-011).
-///
+/// Creates the machine from the ROM and media files of `options` (REQ-004, REQ-012), with the audio
+/// sample rate `sample_rate` (the rate of the audio stream, REQ-011).
 /// # Errors
-///
-/// [`FrontendError::Read`] when a file cannot be read, [`FrontendError::Rom`] for a ROM
-/// with the wrong size and [`FrontendError::Media`] for a cartridge, an executable or a disk
-/// image that is not valid. With `--xex`, the machine starts the executable
-/// ([`Machine::start_xex`], REQ-612). With `--cas`, the machine boots the tape
-/// ([`Machine::start_tape`], REQ-081): START is held from the cold reset until frame 60.
-/// With `--no-basic` and no `--xex`, the machine also holds OPTION from the cold reset
-/// until frame 60 ([`Machine::hold_start_keys`], REQ-093), so the OS boots with BASIC off.
-/// `start_xex` holds OPTION itself.
+/// [`FrontendError::Read`] when a file cannot be read, [`FrontendError::Rom`] for a ROM with the
+/// wrong size and [`FrontendError::Media`] for a cartridge, an executable or a disk image that is
+/// not valid. With `--xex`, the machine starts the executable ([`Machine::start_xex`], REQ-612).
+/// With `--cas`, the machine boots the tape ([`Machine::start_tape`], REQ-081): START is held from
+/// the cold reset until frame 60. With `--no-basic` and no `--xex`, the machine also holds OPTION
+/// from the cold reset until frame 60 ([`Machine::hold_start_keys`], REQ-093), so the OS boots with
+/// BASIC off. `start_xex` holds OPTION itself.
 pub fn load_machine(options: &Options, sample_rate: u32) -> Result<Machine, FrontendError> {
     let os_rom = read(&options.os)?;
     let basic_rom = read(&options.basic)?;
@@ -259,9 +252,8 @@ pub fn convert_row(
     }
 }
 
-/// Converts the frame buffer to `0x00RRGGBB` pixels with `filters` and scales it by
-/// `scale`: each frame buffer pixel becomes a block of `scale` x `scale` pixels in `out`
-/// (REQ-008).
+/// Converts the frame buffer to `0x00RRGGBB` pixels with `filters` and scales it by `scale`: each
+/// frame buffer pixel becomes a block of `scale` x `scale` pixels in `out` (REQ-008).
 pub fn render(
     frame: &[u8],
     standard: VideoStandard,
@@ -288,7 +280,6 @@ pub fn render(
 /// output of [`convert_row`]: `palette::rgb` of the frame buffer byte without a filter.
 ///
 /// # Errors
-///
 /// [`FrontendError::Screenshot`] when the file cannot be written.
 pub fn write_png(
     path: &Path,
@@ -556,17 +547,27 @@ impl Frontend {
         Ok(())
     }
 
-    /// One host frame: sends the host keys that are down to the machine, then runs one
-    /// frame unless the emulation is paused. While a BASIC program is typed, only quit
-    /// has an effect, and the frame always runs.
+    /// One host frame with no game controller input.
     ///
     /// # Errors
-    ///
     /// [`FrontendError::BasicNotStarted`] when the typist does not see the `Ready` prompt.
-    pub fn step(&mut self, keys: &[Key]) -> Result<Flow, FrontendError> {
+    pub fn step(&mut self, keys: &[HostKey]) -> Result<Flow, FrontendError> {
+        self.step_with_input(keys, &[ControllerState::default(); 2])
+    }
+
+    /// One host frame: sends the host keys and game controllers to the machine, then runs
+    /// one frame unless paused. While a BASIC program is typed, only quit has an effect.
+    ///
+    /// # Errors
+    /// [`FrontendError::BasicNotStarted`] when the typist does not see the `Ready` prompt.
+    pub fn step_with_input(
+        &mut self,
+        keys: &[HostKey],
+        controllers: &[ControllerState; 2],
+    ) -> Result<Flow, FrontendError> {
         self.audio.clear();
         self.media_turbo = false;
-        let input = InputState::from_keys_with(&self.keymap, keys, &self.input);
+        let input = InputState::from_input_with(&self.keymap, keys, controllers, &self.input);
         if input.quit {
             return Ok(Flow::Quit);
         }
@@ -582,9 +583,7 @@ impl Frontend {
     }
 
     /// Runs `frames` frames without input (headless mode, REQ-013).
-    ///
     /// # Errors
-    ///
     /// [`FrontendError::BasicNotStarted`] when the typist does not see the `Ready` prompt.
     pub fn run_frames(&mut self, frames: u64) -> Result<(), FrontendError> {
         for _ in 0..frames {
@@ -611,6 +610,7 @@ impl Frontend {
         machine.set_break(input.break_key);
         machine.set_console_keys(input.console);
         machine.set_joystick(0, input.joystick);
+        machine.set_joystick(1, input.joystick2);
         if input.reset && !previous.reset {
             machine.press_reset();
         }
@@ -720,12 +720,11 @@ pub struct AfterFrame {
 
 /// The frame pacing of the window: real time or turbo.
 ///
-/// Real time is [`Pacer`] (REQ-007). When a frame ends late (for example because the
-/// window update waited for the display), the window does not show the next frame, so
-/// that the frames catch up; it still shows a frame each [`TURBO_PRESENT_INTERVAL`]. Turbo
-/// is used while a BASIC program is typed (REQ-080 criterion 7). In turbo, the frames run
-/// without a wait, and the window shows a frame each [`TURBO_PRESENT_INTERVAL`] of host
-/// time.
+/// Real time is [`Pacer`] (REQ-007). When a frame ends late (for example because the window update
+/// waited for the display), the window does not show the next frame, so that the frames catch up;
+/// it still shows a frame each [`TURBO_PRESENT_INTERVAL`]. Turbo is used while a BASIC program is
+/// typed (REQ-080 criterion 7). In turbo, the frames run without a wait, and the window shows a
+/// frame each [`TURBO_PRESENT_INTERVAL`] of host time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pacing {
     /// The video standard, for a new [`Pacer`] after turbo.
@@ -787,8 +786,7 @@ impl Pacing {
     }
 }
 
-/// The audio output as the frame loop sees it ([`AudioSink`], or a fake device in the
-/// tests).
+/// The audio output as the frame loop sees it ([`AudioSink`], or a fake device in the tests).
 pub trait FrameAudio {
     /// Sends the samples of one frame ([`AudioSink::push`]).
     fn send_frame(&mut self, samples: &[f32]);

@@ -74,6 +74,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: brew install sdl2 pkg-config
       - run: cargo clippy --package atari-mac --all-targets --all-features --locked
       - run: cargo doc --package atari-mac --no-deps --document-private-items --all-features --locked
 
@@ -90,6 +91,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: brew install sdl2 pkg-config
       - name: Cache ROMs and test data
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

@@ -7,24 +7,23 @@
 //! | [`audio`] | The audio output: the ring buffer, the frame wait correction, the `cpal` stream (REQ-011) |
 //! | [`cli`] | The command line |
 //! | [`bas`] | A BASIC program from a text file, typed at the `Ready` prompt (REQ-080) |
+//! | [`controller`] | One game controller mapped to one Atari joystick (REQ-010) |
+//! | [`host_key`] | Host keys and their SDL2 scancodes (REQ-009, REQ-098) |
 //! | [`keymap`] | Host key to Atari key (REQ-009, REQ-010, REQ-017) |
 //! | [`logging`] | The log output of `--log` (REQ-085) |
 //! | [`trace`] | The CPU instruction trace of `--trace` (REQ-086) |
 //! | [`stats`] | The speed statistics of `--stats` (REQ-083) |
 //! | [`frontend`] | Machine setup, input, pause, frame conversion, pacing, PNG screenshot |
-//! | [`window`] | The `minifb` window loop (REQ-008) |
+//! | [`window`] | The SDL2 window loop (REQ-008) |
 //! | [`error`] | The errors and the exit status |
-
-#![expect(
-    clippy::multiple_crate_versions,
-    reason = "bitflags 1 comes only from sdl2, which orbclient uses on non-Redox hosts; minifb uses orbclient only on Redox, so it is never built (cargo-deny checks only the real targets)"
-)]
 
 pub mod audio;
 pub mod bas;
 pub mod cli;
+pub mod controller;
 pub mod error;
 pub mod frontend;
+pub mod host_key;
 pub mod keymap;
 pub mod logging;
 pub mod stats;

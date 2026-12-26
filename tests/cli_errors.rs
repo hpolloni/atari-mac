@@ -8,7 +8,7 @@ use std::process::Command;
 
 // The binary uses these dependencies; this test does not.
 use atari_mac as _;
-use minifb as _;
+use sdl2 as _;
 
 /// Runs the binary with `args` and checks that it exits with code 2, writes nothing to
 /// standard output, and writes exactly the line `atari-mac: <message> (see --help)` to

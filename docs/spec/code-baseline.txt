@@ -20,7 +20,7 @@ complexity crates/atari-core/src/keyboard.rs ascii_to_kbcode 70
 complexity crates/atari-core/src/machine.rs Machine::cycle_with 17
 complexity crates/atari-core/src/media.rs MediaError::fmt 22
 complexity crates/atari-core/src/media/sio.rs SioBus::transact 18
-complexity src/keymap.rs character_codes 22
+complexity src/keymap.rs character_codes 21
 complexity src/keymap.rs letter_code 27
 complexity src/keymap.rs map_key 20
 complexity src/lib.rs run_machine 16

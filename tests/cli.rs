@@ -19,7 +19,7 @@ use atari_mac::frontend::{Flow, Frontend, TurboCause};
 use atari_mac::start;
 use atari_mac::trace::{InstructionLine, SequenceLine, TraceOutput, TraceWriter};
 // The binary uses this dependency; this test does not.
-use minifb as _;
+use sdl2 as _;
 
 /// The free OS ROM (fetched by `scripts/fetch-roms.sh`).
 const OS_ROM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/roms/altirraos-xl.rom");

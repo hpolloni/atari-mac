@@ -34,12 +34,11 @@ cpal = { version = "0.18.2", default-features = false }
 # The log records of `--log` (REQ-085). `kv` gives the frame and cycle counts of a record
 # (docs/design/architecture.md, "Logging and statistics").
 log = { version = "0.4.35", default-features = false, features = ["kv"] }
-# Window and keyboard (docs/design/architecture.md, "Frontend"). The Linux backends are not
-# needed: `x11` is on only because the build script of minifb 0.29.0 does not detect a
-# `-darwin` target and stops without `x11` or `wayland`. On macOS, `x11` compiles no code.
-minifb = { version = "0.29.0", default-features = false, features = ["x11"] }
 # The PNG screenshot of the headless mode (REQ-013).
 png = "0.18.1"
+# The SDL2 window, keyboard and game controller input (docs/design/architecture.md,
+# "Frontend"). `use-pkgconfig` links the system SDL2 library (`brew install sdl2 pkg-config`).
+sdl2 = { version = "0.39.0", default-features = false, features = ["use-pkgconfig"] }
 
 [lints]
 workspace = true
